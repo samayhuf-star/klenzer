@@ -8,11 +8,12 @@ import { View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { StoreProvider, useStore } from '../lib/store';
-import { colors } from '../theme';
+import { ThemeProvider, useTheme } from '../theme';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
 function Shell() {
+  const { colors, scheme } = useTheme();
   const { ready, onboarded, paywallPending, isPro, clearPaywallPending } = useStore();
   // Load fonts in the background. Do not hold the splash or the first render on them.
   useFonts({ Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold, Fraunces_700Bold });
@@ -39,7 +40,7 @@ function Shell() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
-      <StatusBar style="dark" />
+      <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
       {ready && (
         <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg }, animation: 'slide_from_right' }}>
           <Stack.Protected guard={!onboarded}>
@@ -54,6 +55,7 @@ function Shell() {
             <Stack.Screen name="plan" />
             <Stack.Screen name="settings" />
             <Stack.Screen name="privacy" />
+            <Stack.Screen name="help" />
             <Stack.Screen name="swipe" />
             <Stack.Screen name="contacts" />
             <Stack.Screen name="secret-album" options={{ gestureEnabled: true }} />
@@ -68,9 +70,11 @@ export default function RootLayout() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
-        <StoreProvider>
-          <Shell />
-        </StoreProvider>
+        <ThemeProvider>
+          <StoreProvider>
+            <Shell />
+          </StoreProvider>
+        </ThemeProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );

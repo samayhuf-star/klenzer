@@ -1,0 +1,39 @@
+{
+  "configVersion": 0,
+  "apple": {
+    "categories": [
+      "UTILITIES",
+      "PHOTO_AND_VIDEO"
+    ],
+    "release": {
+      "automaticRelease": false
+    },
+    "info": {
+      "en-US": {
+        "title": "Ai Klenzer: Storage Cleaner",
+        "subtitle": "Clean Duplicate Photos & Video",
+        "description": "Ai Klenzer finds the duplicate photos, look-alike shots, screenshots and big videos filling your phone, and lets you clear only what you choose. Everything runs on your phone. No account, no ads, and your photos are never uploaded.\n\nFREE UP SPACE IN MINUTES\n• Similar and duplicate photos: groups look-alike shots and exact copies, keeps the largest one by default, and lets you change the pick\n• Blurry photos: spots shots that are out of focus\n• Screenshots: every screenshot in one place, biggest first\n• Live Photos: review photos that also store a short video, and convert one to a still\n• Large videos: finds videos over 100 MB so a few taps free the most space\n• Duplicate videos, short clips and screen recordings\n• Chat images: pictures saved from chat apps, forwarded memes, greetings and photos of documents, with repeats first\n• AI Images: pictures whose file says an AI tool made them\n\nSWIPE TO ORGANIZE\nGo through your gallery month by month. Swipe left to clear a photo, right to keep it, then confirm once.\n\nMERGE DUPLICATE CONTACTS\nFinds contacts with the same name, number or email. Preview the result, then merge.\n\nSECRET ALBUM\nMove private photos into an encrypted album that stays on this phone, unlocked with Face ID or a PIN.\n\nEASY FROM DAY ONE\n• A short setup asks what fills your phone and builds your cleanup plan\n• A quick tour shows where everything is, and Help & FAQ answers common questions\n• Dark mode that follows your phone, or pick Light or Dark yourself\n• Optional cleanup reminders with your storage numbers\n• Share Ai Klenzer with friends from Settings\n\nYOU STAY IN CONTROL\nNothing is deleted automatically. You review every item, and your iPhone asks you to confirm. Deleted photos wait in Recently Deleted for 30 days, so you can change your mind.\n\nFREE SCAN, PRO TO CLEAN\nScanning and reviewing are free. Clearing photos and videos, merging contacts and adding to Secret Album need Ai Klenzer Pro. Weekly, monthly and annual plans start with a 7-day free trial. Subscriptions renew automatically unless cancelled at least 24 hours before the end of the current period. Manage or cancel them in your App Store account settings. Prices are shown in the app.\n\nAi Klenzer cleans photos, videos and contacts. It does not clear other apps' data or system files.\n\nPrivacy Policy: https://klenzer.online/klenzer-app/privacy/\nTerms: https://klenzer.online/terms\nSupport: https://klenzer.online/support",
+        "keywords": [
+          "phone",
+          "space",
+          "free up",
+          "remover",
+          "similar",
+          "blurry",
+          "screenshot",
+          "gallery",
+          "contacts",
+          "merge",
+          "album",
+          "swipe",
+          "delete",
+          "live"
+        ],
+        "releaseNotes": "A quick tour on the home screen and a new Help & FAQ page.\nDark mode: follows your iPhone, or pick Light or Dark in Settings.\nShare Ai Klenzer with friends from Settings.",
+        "promoText": "New: a quick tour, Help & FAQ, Share with a friend and dark mode that follows your iPhone. Scan for free, then clear duplicates, screenshots and big videos.",
+        "supportUrl": "https://klenzer.online/support",
+        "privacyPolicyUrl": "https://klenzer.online/klenzer-app/privacy/"
+      }
+    }
+  }
+}

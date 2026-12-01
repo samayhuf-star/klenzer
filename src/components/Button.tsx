@@ -1,7 +1,7 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import { ReactNode } from 'react';
 import { ActivityIndicator, StyleProp, StyleSheet, Text, View, ViewStyle } from 'react-native';
-import { colors, fonts, radius } from '../theme';
+import { fonts, radius, useColors, makeStyles } from '../theme';
 import { PressableScale } from './PressableScale';
 
 type Props = {
@@ -18,6 +18,8 @@ type Props = {
 };
 
 export function Button({ label, onPress, variant = 'primary', icon, busy, disabled, style, testID, accessibilityLabel, accessibilityHint }: Props) {
+  const colors = useColors();
+  const styles = useStyles();
   const textColor = variant === 'primary' || variant === 'danger' ? '#fff' : variant === 'light' ? colors.ink : colors.blue;
   const inner = (
     <View style={styles.row}>
@@ -38,7 +40,7 @@ export function Button({ label, onPress, variant = 'primary', icon, busy, disabl
           style={[
             styles.fill,
             variant === 'danger' && { backgroundColor: colors.danger },
-            variant === 'light' && { backgroundColor: '#fff' },
+            variant === 'light' && { backgroundColor: colors.card },
             variant === 'ghost' && { backgroundColor: colors.blueSoft },
           ]}>
           {inner}
@@ -48,9 +50,9 @@ export function Button({ label, onPress, variant = 'primary', icon, busy, disabl
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((colors) => StyleSheet.create({
   wrap: { borderRadius: radius.pill, overflow: 'hidden' },
   fill: { paddingVertical: 17, paddingHorizontal: 16, alignItems: 'center', justifyContent: 'center' },
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, maxWidth: '100%' },
   label: { flexShrink: 1, fontFamily: fonts.bold, fontSize: 17, letterSpacing: 0.1, textAlign: 'center' },
-});
+}));

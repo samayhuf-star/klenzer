@@ -1,7 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import * as Haptics from 'expo-haptics';
-import { router, useFocusEffect } from 'expo-router';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeInDown, useReducedMotion } from 'react-native-reanimated';
@@ -12,16 +13,18 @@ import { ScanPulse } from '../components/ScanPulse';
 import { Segmented } from '../components/Segmented';
 import { CountUp } from '../components/CountUp';
 import { PressableScale } from '../components/PressableScale';
+import { HomeTour } from '../components/HomeTour';
+import { TOUR_SEEN_KEY } from '../lib/help';
 import { demoShot } from '../lib/demo';
 import { formatBytes, formatFreeAmount, formatMarketedTotal, tileNote } from '../lib/format';
-import { KINDS, Kind } from '../lib/kinds';
+import { Kind, useKinds } from '../lib/kinds';
 import { openCustomerCenter } from '../lib/purchases';
 import { consumePlansAfterOnboarding } from '../lib/after-onboarding';
 import { categoryBarPercent } from '../lib/scan-progress';
 import { dupExtraCount, dupReclaimable, hasReviewableItems, readyToReviewBytes, sum } from '../lib/scan-logic';
 import { scanStartAction } from '../lib/photo-access';
 import { useStore } from '../lib/store';
-import { colors, fonts, radius } from '../theme';
+import { fonts, radius, useColors, makeStyles } from '../theme';
 
 const SCAN_BARS = [
   { key: 'photos' as const, label: 'Duplicates and similar' },
@@ -39,10 +42,12 @@ const SECTIONS: { value: Section; label: string; icon: keyof typeof Ionicons.gly
 ];
 
 export default function Home() {
+  const colors = useColors();
+  const styles = useStyles();
   const insets = useSafeAreaInsets();
   const {
     disk, access, canAskAgain, openSettings, manageLimited,
-    scanning, progress, scanCats, originBusy, originPct, result, scan, cancelScan, refreshDisk, scanError, isPro,
+    scanning, progress, scanCats, originBusy, originPct, result, scan, cancelScan, refreshDisk, scanError, isPro, paywallPending,
   } = useStore();
   const [section, setSection] = useState<Section>('photos');
   // The last onboarding screen can ask for the plans. Home is the first screen that can open them.
@@ -52,6 +57,36 @@ export default function Home() {
   const reduceMotion = useReducedMotion();
   const prevCats = useRef(scanCats);
   const wasScanning = useRef(scanning);
+
+  // First-run walkthrough: once after setup (and after the first paywall closes), or on request from Help.
+  const { tour: tourParam } = useLocalSearchParams<{ tour?: string }>();
+  const [showTour, setShowTour] = useState(false);
+  useFocusEffect(
+    useCallback(() => {
+      if (paywallPending) return;
+      let live = true;
+      const t = setTimeout(() => {
+        if (tourParam === '1') {
+          router.setParams({ tour: undefined });
+          if (live) setShowTour(true);
+          return;
+        }
+        AsyncStorage.getItem(TOUR_SEEN_KEY)
+          .then((v) => {
+            if (live && v !== '1') setShowTour(true);
+          })
+          .catch(() => {});
+      }, 600);
+      return () => {
+        live = false;
+        clearTimeout(t);
+      };
+    }, [paywallPending, tourParam]),
+  );
+  const finishTour = useCallback(() => {
+    setShowTour(false);
+    AsyncStorage.setItem(TOUR_SEEN_KEY, '1').catch(() => {});
+  }, []);
 
   useFocusEffect(
     useCallback(() => {
@@ -355,11 +390,13 @@ export default function Home() {
           )}
         </View>
       </ScrollView>
+      {showTour ? <HomeTour onDone={finishTour} reduceMotion={!!reduceMotion} /> : null}
     </View>
   );
 }
 
 function Stat({ label, value }: { label: string; value: string }) {
+  const styles = useStyles();
   return (
     <View style={styles.stat}>
       <FitText style={styles.statLabel} lines={2} minScale={0.75}>{label}</FitText>
@@ -380,11 +417,13 @@ function CatCard({
   spinning: boolean;
   reduceMotion: boolean;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   const open = () => {
     if (!count) return;
     router.push({ pathname: '/review/[kind]', params: { kind } });
   };
-  const meta = KINDS[kind];
+  const meta = useKinds()[kind];
   const icon = meta.icon as keyof typeof Ionicons.glyphMap;
   return (
     <Animated.View entering={reduceMotion ? undefined : FadeInDown.delay(50 * i).springify().damping(18)} style={styles.tileWrap}>
@@ -413,6 +452,8 @@ function CatCard({
 }
 
 function ContactsCard({ reduceMotion, onPress }: { reduceMotion: boolean; onPress: () => void }) {
+  const colors = useColors();
+  const styles = useStyles();
   return (
     <Animated.View entering={reduceMotion ? undefined : FadeInDown.springify().damping(18)}>
       <PressableScale onPress={onPress} accessibilityLabel="Merge duplicate contacts" style={styles.contactCard} testID="open-contacts">
@@ -445,6 +486,8 @@ function FeatureRow({
   onPress: () => void;
   testID: string;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   return (
     <PressableScale onPress={onPress} accessibilityLabel={title} style={styles.featureRow} testID={testID}>
       <View style={[styles.featureIcon, { backgroundColor: soft }]}>
@@ -460,6 +503,7 @@ function FeatureRow({
 }
 
 function Notice({ title, body, children }: { title: string; body: string; children: ReactNode }) {
+  const styles = useStyles();
   return (
     <View style={styles.notice}>
       <Text style={styles.noticeTitle}>{title}</Text>
@@ -469,7 +513,7 @@ function Notice({ title, body, children }: { title: string; body: string; childr
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((colors) => StyleSheet.create({
   topbar: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 16 },
   brandLockup: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 10 },
   brandText: { flex: 1, minWidth: 0 },
@@ -539,4 +583,4 @@ const styles = StyleSheet.create({
   notice: { backgroundColor: colors.amberSoft, borderRadius: radius.md, padding: 16, gap: 10, marginBottom: 12 },
   noticeTitle: { fontFamily: fonts.bold, fontSize: 16, color: colors.ink },
   noticeBody: { fontFamily: fonts.body, fontSize: 14, lineHeight: 20, color: colors.ink2 },
-});
+}));

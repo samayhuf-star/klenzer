@@ -25,7 +25,7 @@ import { canScan } from '../lib/photo-access';
 import { scanReclaimableBytes } from '../lib/reclaim';
 import { saveReminderHour } from '../lib/reminders';
 import { useStore } from '../lib/store';
-import { colors, fonts, radius, shadow } from '../theme';
+import { fonts, radius, shadow, useColors, makeStyles } from '../theme';
 
 /**
  * Welcome, photo access, six questions, reminders, then the personal plan. 10 screens in all.
@@ -46,6 +46,8 @@ const STEPS: Step[] = [
 ];
 
 export default function Onboarding() {
+  const colors = useColors();
+  const styles = useStyles();
   const insets = useSafeAreaInsets();
   const { finishOnboarding, requestAccess, scan, setReminders } = useStore();
   // True once a background scan has been started from this screen. Going back never starts a second one.
@@ -149,6 +151,7 @@ export default function Onboarding() {
 }
 
 function Hero({ icon, c }: { icon: string; c: readonly [string, string] }) {
+  const styles = useStyles();
   return (
     <View style={styles.artWrap}>
       <LinearGradient colors={[c[0], c[1]]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.art}>
@@ -161,6 +164,8 @@ function Hero({ icon, c }: { icon: string; c: readonly [string, string] }) {
 }
 
 function Welcome() {
+  const colors = useColors();
+  const styles = useStyles();
   return (
     <View style={styles.center}>
       <Hero icon="sparkles-outline" c={[colors.mint, colors.blue]} />
@@ -175,6 +180,8 @@ function Welcome() {
 }
 
 function QuestionStep({ q, profile, onChange }: { q: Question; profile: Profile; onChange: (p: Profile) => void }) {
+  const colors = useColors();
+  const styles = useStyles();
   const chosen = pick(profile, q.id);
   return (
     <ScrollView contentContainerStyle={styles.qWrap} showsVerticalScrollIndicator={false}>
@@ -210,6 +217,8 @@ function QuestionStep({ q, profile, onChange }: { q: Question; profile: Profile;
 }
 
 function RemindersStep({ profile, onChange }: { profile: Profile; onChange: (p: Profile) => void }) {
+  const colors = useColors();
+  const styles = useStyles();
   return (
     <ScrollView contentContainerStyle={styles.qWrap} showsVerticalScrollIndicator={false}>
       <Text style={styles.qTitle}>When should we nudge you?</Text>
@@ -244,6 +253,8 @@ function RemindersStep({ profile, onChange }: { profile: Profile; onChange: (p: 
 }
 
 function AccessStep() {
+  const colors = useColors();
+  const styles = useStyles();
   return (
     <View style={styles.center}>
       <Hero icon="images-outline" c={[colors.blue, colors.violet]} />
@@ -256,6 +267,8 @@ function AccessStep() {
 }
 
 function PlanStep({ profile, scanStarted }: { profile: Profile; scanStarted: boolean }) {
+  const colors = useColors();
+  const styles = useStyles();
   const { result, scanning, progress } = useStore();
   const [ready, setReady] = useState(false);
   useEffect(() => {
@@ -302,7 +315,7 @@ function PlanStep({ profile, scanStarted }: { profile: Profile; scanStarted: boo
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((colors) => StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
   topBar: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, gap: 8, height: 44 },
   back: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
@@ -334,4 +347,4 @@ const styles = StyleSheet.create({
   planLineText: { flex: 1, fontFamily: fonts.medium, fontSize: 15.5, color: colors.ink },
   cta: { paddingHorizontal: 24, gap: 6 },
   skip: { fontFamily: fonts.semi, fontSize: 15, color: colors.ink3, textAlign: 'center', paddingVertical: 10 },
-});
+}));

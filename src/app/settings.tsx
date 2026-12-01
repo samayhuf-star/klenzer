@@ -4,20 +4,32 @@ import { router } from 'expo-router';
 import * as StoreReview from 'expo-store-review';
 import * as WebBrowser from 'expo-web-browser';
 import { useEffect, useState } from 'react';
-import { Alert, Linking, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { Alert, Linking, Platform, ScrollView, Share, StyleSheet, Switch, Text, View } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PressableScale } from '../components/PressableScale';
+import { Segmented } from '../components/Segmented';
+import { shareMessage } from '../lib/help';
 import { formatBytes } from '../lib/format';
 import { APP_SHORT_NAME, SUPPORT_URL, TERMS_URL } from '../lib/config';
 import * as Notifications from 'expo-notifications';
 import { disablePush, enablePush, pushConfigured, pushPref } from '../lib/push';
 import { openCustomerCenter, restore } from '../lib/purchases';
 import { useStore } from '../lib/store';
-import { colors, fonts, radius, shadow } from '../theme';
+import { fonts, radius, shadow, useColors, makeStyles, useTheme, type ThemePref } from '../theme';
 
 export default function Settings() {
+  const colors = useColors();
+  const styles = useStyles();
   const insets = useSafeAreaInsets();
   const { access, openSettings, lifetimeFreed, reminders, setReminders, isPro } = useStore();
+  const { pref, setPref } = useTheme();
+  const reduceMotion = useReducedMotion();
+  const shareApp = async () => {
+    try {
+      await Share.share({ message: shareMessage(Platform.OS === 'ios' ? 'ios' : 'android') });
+    } catch {}
+  };
   const toggle = async (on: boolean) => {
     if ((await setReminders(on)) === 'blocked') {
       Alert.alert('Notifications are off', 'Turn on notifications for Ai Klenzer in Settings to get reminders.', [
@@ -93,11 +105,30 @@ export default function Settings() {
             </View>
           ) : null}
         </View>
+        <View style={[styles.card, styles.appearance]}>
+          <View style={styles.appearanceHead}>
+            <Ionicons name="contrast-outline" size={22} color={colors.blue} />
+            <Text style={styles.label}>Appearance</Text>
+          </View>
+          <Segmented<ThemePref>
+            options={THEME_OPTIONS}
+            value={pref}
+            onChange={setPref}
+            reduceMotion={!!reduceMotion}
+            testID="appearance"
+          />
+          <Text style={styles.hint}>System follows your phone’s light or dark setting.</Text>
+        </View>
+        <View style={styles.card}>
+          <Row icon="help-buoy-outline" label="Help & FAQ" onPress={() => router.push('/help')} chevron />
+          <Row icon="map-outline" label="Show the app tour" onPress={() => router.dismissTo({ pathname: '/', params: { tour: '1' } })} chevron />
+          <Row icon="share-social-outline" label={`Share ${APP_SHORT_NAME}`} onPress={() => void shareApp()} chevron />
+          <Row icon="star-outline" label={`Rate ${APP_SHORT_NAME}`} onPress={async () => (await StoreReview.hasAction()) && StoreReview.requestReview()} chevron />
+        </View>
         <View style={styles.card}>
           <Row icon="shield-checkmark-outline" label="Privacy Policy" onPress={() => router.push('/privacy')} chevron />
           <Row icon="document-text-outline" label="Terms of Use" onPress={() => openUrl(TERMS_URL)} chevron />
           <Row icon="help-circle-outline" label="Contact support" onPress={() => openUrl(SUPPORT_URL)} chevron />
-          <Row icon="star-outline" label={`Rate ${APP_SHORT_NAME}`} onPress={async () => (await StoreReview.hasAction()) && StoreReview.requestReview()} chevron />
         </View>
         <View style={styles.card}>
           <Row icon="lock-closed-outline" label="Your photos stay on this device" />
@@ -108,7 +139,15 @@ export default function Settings() {
   );
 }
 
+const THEME_OPTIONS: { value: ThemePref; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
+  { value: 'system', label: 'System', icon: 'phone-portrait-outline' },
+  { value: 'light', label: 'Light', icon: 'sunny-outline' },
+  { value: 'dark', label: 'Dark', icon: 'moon-outline' },
+];
+
 function Row({ icon, label, value, onPress, chevron }: { icon: string; label: string; value?: string; onPress?: () => void; chevron?: boolean }) {
+  const colors = useColors();
+  const styles = useStyles();
   const body = (
     <View style={styles.row}>
       <Ionicons name={icon as never} size={22} color={colors.blue} />
@@ -120,7 +159,7 @@ function Row({ icon, label, value, onPress, chevron }: { icon: string; label: st
   return onPress ? <PressableScale onPress={onPress} haptic={false}>{body}</PressableScale> : body;
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((colors) => StyleSheet.create({
   top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12, paddingBottom: 10 },
   back: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   title: { fontFamily: fonts.bold, fontSize: 18, color: colors.ink },
@@ -128,5 +167,8 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 17, paddingHorizontal: 18 },
   label: { flex: 1, minWidth: 0, fontFamily: fonts.semi, fontSize: 16, color: colors.ink },
   value: { flexShrink: 1, maxWidth: '46%', fontFamily: fonts.medium, fontSize: 15, color: colors.ink3, textAlign: 'right' },
+  appearance: { padding: 18, gap: 12 },
+  appearanceHead: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  hint: { fontFamily: fonts.medium, fontSize: 13, color: colors.ink3 },
   ver: { fontFamily: fonts.medium, fontSize: 13, color: colors.ink3, textAlign: 'center', marginTop: 8 },
-});
+}));

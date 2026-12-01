@@ -3,10 +3,10 @@
     "name": "Ai Klenzer",
     "slug": "klenzer",
     "scheme": "klenzer",
-    "version": "1.1.4",
+    "version": "1.1.5",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
     "backgroundColor": "#F6F8FC",
     "ios": {
       "bundleIdentifier": "com.krosz.klenzer",

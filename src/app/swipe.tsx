@@ -14,9 +14,11 @@ import { formatBytes, formatDate } from '../lib/format';
 import type { Item } from '../lib/scan-logic';
 import { useStore } from '../lib/store';
 import { deleteBatch, emptySwipe, groupByMonth, pending, progressPercent, pruneDeleted, releaseBytes, swipe, undo, type SwipeState } from '../lib/swipe-logic';
-import { colors, fonts, radius, shadow } from '../theme';
+import { fonts, radius, shadow, useColors, makeStyles } from '../theme';
 
 export default function SwipeToOrganize() {
+  const colors = useColors();
+  const styles = useStyles();
   const insets = useSafeAreaInsets();
   const { result, scanning, scan, startClean } = useStore();
   const reduceMotion = !!useReducedMotion();
@@ -148,6 +150,8 @@ export default function SwipeToOrganize() {
 }
 
 function Card({ item, behind, reduceMotion, onDecide }: { item: Item; behind?: boolean; reduceMotion: boolean; onDecide: (dir: 'left' | 'right') => void }) {
+  const colors = useColors();
+  const styles = useStyles();
   const { width } = useWindowDimensions();
   const x = useSharedValue(0);
   const threshold = width * 0.28;
@@ -190,7 +194,7 @@ function Card({ item, behind, reduceMotion, onDecide }: { item: Item; behind?: b
         {!behind && (
           <>
             <Animated.View style={[styles.badge, styles.badgeKeep, keepBadge]}>
-              <Text style={[styles.badgeText, { color: '#0BAE86' }]}>KEEP</Text>
+              <Text style={[styles.badgeText, { color: colors.green }]}>KEEP</Text>
             </Animated.View>
             <Animated.View style={[styles.badge, styles.badgeDel, delBadge]}>
               <Text style={[styles.badgeText, { color: colors.danger }]}>DELETE</Text>
@@ -202,7 +206,7 @@ function Card({ item, behind, reduceMotion, onDecide }: { item: Item; behind?: b
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((colors) => StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
   months: { paddingHorizontal: 16, gap: 8, paddingBottom: 6 },
   chip: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: radius.pill, backgroundColor: colors.card, alignItems: 'center' },
@@ -222,7 +226,7 @@ const styles = StyleSheet.create({
   cardDate: { fontFamily: fonts.semi, fontSize: 15, color: '#fff' },
   cardSize: { fontFamily: fonts.semi, fontSize: 15, color: '#fff' },
   badge: { position: 'absolute', top: 22, paddingHorizontal: 14, paddingVertical: 6, borderRadius: 10, borderWidth: 3, backgroundColor: 'rgba(255,255,255,0.9)' },
-  badgeKeep: { left: 20, borderColor: '#0BAE86', transform: [{ rotate: '-10deg' }] },
+  badgeKeep: { left: 20, borderColor: colors.green, transform: [{ rotate: '-10deg' }] },
   badgeDel: { right: 20, borderColor: colors.danger, transform: [{ rotate: '10deg' }] },
   badgeText: { fontFamily: fonts.bold, fontSize: 20, letterSpacing: 1 },
   doneCard: { flex: 1, borderRadius: radius.xl, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 10, ...shadow },
@@ -233,4 +237,4 @@ const styles = StyleSheet.create({
   empty: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 28, gap: 12 },
   emptyTitle: { fontFamily: fonts.bold, fontSize: 19, color: colors.ink, textAlign: 'center' },
   emptyBody: { fontFamily: fonts.body, fontSize: 14.5, lineHeight: 21, color: colors.ink2, textAlign: 'center' },
-});
+}));

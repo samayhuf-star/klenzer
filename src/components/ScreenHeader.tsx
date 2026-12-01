@@ -3,11 +3,13 @@ import { router } from 'expo-router';
 import { ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { colors, fonts } from '../theme';
+import { fonts, useColors, makeStyles } from '../theme';
 import { FitText } from './FitText';
 import { PressableScale } from './PressableScale';
 
 export function ScreenHeader({ title, right }: { title: string; right?: ReactNode }) {
+  const colors = useColors();
+  const styles = useStyles();
   const insets = useSafeAreaInsets();
   return (
     <View style={[styles.top, { paddingTop: insets.top + 6 }]}>
@@ -22,9 +24,9 @@ export function ScreenHeader({ title, right }: { title: string; right?: ReactNod
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((colors) => StyleSheet.create({
   top: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingBottom: 8 },
   back: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
   title: { flex: 1, minWidth: 0, textAlign: 'center', fontFamily: fonts.bold, fontSize: 18, color: colors.ink },
   side: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-});
+}));

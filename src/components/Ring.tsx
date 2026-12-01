@@ -2,13 +2,14 @@ import { useEffect } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, { Easing, useAnimatedProps, useSharedValue, withTiming } from 'react-native-reanimated';
 import Svg, { Circle, Defs, LinearGradient, Stop } from 'react-native-svg';
-import { colors } from '../theme';
+import { useColors } from '../theme';
 
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 
 type Props = { size: number; stroke: number; progress: number; children?: React.ReactNode };
 
 export function Ring({ size, stroke, progress, children }: Props) {
+  const colors = useColors();
   const r = (size - stroke) / 2;
   const c = 2 * Math.PI * r;
   const p = useSharedValue(0);

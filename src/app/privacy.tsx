@@ -6,9 +6,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PressableScale } from '../components/PressableScale';
 import { PRIVACY_URL } from '../lib/config';
 import { PRIVACY_SECTIONS, PRIVACY_UPDATED } from '../lib/privacy';
-import { colors, fonts } from '../theme';
+import { fonts, useColors, makeStyles } from '../theme';
 
 export default function Privacy() {
+  const colors = useColors();
+  const styles = useStyles();
   const insets = useSafeAreaInsets();
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
@@ -39,7 +41,7 @@ export default function Privacy() {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((colors) => StyleSheet.create({
   top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12, paddingBottom: 10 },
   back: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   title: { fontFamily: fonts.bold, fontSize: 18, color: colors.ink },
@@ -47,4 +49,4 @@ const styles = StyleSheet.create({
   h: { fontFamily: fonts.bold, fontSize: 17, color: colors.ink },
   p: { fontFamily: fonts.body, fontSize: 15, lineHeight: 22, color: colors.ink2 },
   link: { fontFamily: fonts.medium, fontSize: 15, lineHeight: 22, color: colors.blue, marginTop: 8 },
-});
+}));

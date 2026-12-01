@@ -11,11 +11,13 @@ import { applyMerge, contactsAccess, loadContacts, type ContactsAccess } from '.
 import { findDuplicateGroups, mergeItemCount, planMerge, type ContactRecord, type DuplicateContactGroup } from '../lib/contacts-logic';
 import { DEMO, demoContacts } from '../lib/demo';
 import { useStore } from '../lib/store';
-import { colors, fonts, radius, shadow } from '../theme';
+import { fonts, radius, shadow, useColors, makeStyles } from '../theme';
 
 const REASON: Record<'name' | 'phone' | 'email', string> = { name: 'Same name', phone: 'Same number', email: 'Same email' };
 
 export default function MergeContacts() {
+  const colors = useColors();
+  const styles = useStyles();
   const insets = useSafeAreaInsets();
   const { runGated } = useStore();
   const [access, setAccess] = useState<ContactsAccess | null>(DEMO ? 'granted' : null);
@@ -209,6 +211,8 @@ export default function MergeContacts() {
 }
 
 function MergePreview({ group, excluded, onToggle, onClose, onMerge, busy }: { group: DuplicateContactGroup; excluded: string[]; onToggle: (id: string) => void; onClose: () => void; onMerge: () => void; busy: boolean }) {
+  const colors = useColors();
+  const styles = useStyles();
   const insets = useSafeAreaInsets();
   const m = group.contacts.filter((c) => !excluded.includes(c.id));
   const plan = m.length > 1 ? planMerge(m) : null;
@@ -267,7 +271,7 @@ function MergePreview({ group, excluded, onToggle, onClose, onMerge, busy }: { g
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((colors) => StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
   help: { fontFamily: fonts.body, fontSize: 14.5, lineHeight: 21, color: colors.ink2, marginBottom: 4 },
   error: { fontFamily: fonts.medium, fontSize: 14, color: colors.danger, paddingHorizontal: 20 },
@@ -293,4 +297,4 @@ const styles = StyleSheet.create({
   line: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   lineText: { fontFamily: fonts.medium, fontSize: 14.5, color: colors.ink },
   resultNote: { fontFamily: fonts.body, fontSize: 12.5, lineHeight: 18, color: colors.ink3, marginTop: 4 },
-});
+}));

@@ -3,7 +3,7 @@ import * as Haptics from 'expo-haptics';
 import { useEffect, useState } from 'react';
 import { LayoutChangeEvent, Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
-import { colors, fonts } from '../theme';
+import { fonts, useColors, makeStyles } from '../theme';
 
 /** Pill switcher with a dark sliding pill. Reduce Motion: the pill moves without a spring. */
 export function Segmented<T extends string>({
@@ -19,6 +19,8 @@ export function Segmented<T extends string>({
   reduceMotion: boolean;
   testID?: string;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   const [width, setWidth] = useState(0);
   const index = Math.max(0, options.findIndex((o) => o.value === value));
   const segW = width ? (width - 10) / options.length : 0;
@@ -59,10 +61,10 @@ export function Segmented<T extends string>({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((colors) => StyleSheet.create({
   wrap: { flexDirection: 'row', backgroundColor: colors.card, borderRadius: 999, padding: 5, height: 50, borderWidth: 1, borderColor: colors.line },
   thumb: { position: 'absolute', top: 5, bottom: 5, left: 5, borderRadius: 999, backgroundColor: colors.navy },
   seg: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, paddingHorizontal: 4 },
   label: { flexShrink: 1, fontFamily: fonts.semi, fontSize: 14, color: colors.ink2, textAlign: 'center' },
   labelOn: { color: '#FFFFFF' },
-});
+}));

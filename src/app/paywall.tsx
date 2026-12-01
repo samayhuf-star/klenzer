@@ -17,7 +17,7 @@ import { buy, defaultPlanKind, loadPlans, Plan, PLANS_UNAVAILABLE_MESSAGE, resto
 import { paywallCopy } from '../lib/onboarding-profile';
 import { scanReclaimableBytes } from '../lib/reclaim';
 import { useStore } from '../lib/store';
-import { colors, fonts, radius, shadow } from '../theme';
+import { fonts, radius, shadow, useColors, makeStyles } from '../theme';
 
 // Demo mode (dev-only, web screenshots) shows the iOS copy.
 const IS_IOS = Platform.OS === 'ios' || DEMO;
@@ -37,6 +37,8 @@ const PERIOD: Record<Plan['kind'], string> = { yearly: 'year', monthly: 'month',
 const PERKS = ['Review duplicates, screenshots and big videos, then delete only what you choose', 'Scanning always stays free', 'Your photos never leave your phone'];
 
 export default function Paywall() {
+  const colors = useColors();
+  const styles = useStyles();
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
   const { source } = useLocalSearchParams<{ source?: string }>();
@@ -224,6 +226,7 @@ export default function Paywall() {
 }
 
 function PlanCard({ plan, selected, onPress }: { plan: Plan; selected: boolean; onPress: () => void }) {
+  const styles = useStyles();
   return (
     <PressableScale
       onPress={onPress}
@@ -249,7 +252,7 @@ function PlanCard({ plan, selected, onPress }: { plan: Plan; selected: boolean; 
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((colors) => StyleSheet.create({
   scroll: { flex: 1, overflow: 'hidden' },
   scrollContent: { paddingHorizontal: 20, paddingTop: 20, gap: 12 },
   ctaBar: { paddingHorizontal: 20, paddingTop: 8, gap: 12, backgroundColor: colors.bg },
@@ -271,7 +274,7 @@ const styles = StyleSheet.create({
   planHint: { fontFamily: fonts.body, fontSize: 13, color: colors.ink3, marginTop: 2 },
   planPrice: { fontFamily: fonts.bold, fontSize: 18, color: colors.ink },
   best: { backgroundColor: colors.mintSoft, borderRadius: radius.pill, paddingHorizontal: 9, paddingVertical: 3 },
-  bestText: { fontFamily: fonts.bold, fontSize: 10.5, letterSpacing: 0.8, color: '#0A8F6C' },
+  bestText: { fontFamily: fonts.bold, fontSize: 10.5, letterSpacing: 0.8, color: colors.green },
   fine: { fontFamily: fonts.body, fontSize: 12.5, lineHeight: 18, color: colors.ink3, textAlign: 'center' },
   links: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: 10, marginTop: 6 },
   link: { fontFamily: fonts.semi, fontSize: 13.5, color: colors.blue, paddingVertical: 6 },
@@ -279,4 +282,4 @@ const styles = StyleSheet.create({
   unavailable: { backgroundColor: colors.card, borderRadius: radius.md, padding: 18, gap: 10, ...shadow },
   unavailableTitle: { fontFamily: fonts.bold, fontSize: 16, color: colors.ink },
   unavailableBody: { fontFamily: fonts.body, fontSize: 14, lineHeight: 20, color: colors.ink2 },
-});
+}));

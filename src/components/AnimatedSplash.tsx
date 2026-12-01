@@ -3,11 +3,13 @@ import * as SplashScreen from 'expo-splash-screen';
 import { useEffect } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Animated, { Easing, runOnJS, useAnimatedStyle, useSharedValue, withDelay, withSequence, withSpring, withTiming } from 'react-native-reanimated';
-import { colors, fonts } from '../theme';
+import { fonts, useColors, makeStyles } from '../theme';
 import { Sparkle } from './Sparkle';
 
 /** Branded intro that continues seamlessly from the native splash (same colour + logo). */
 export function AnimatedSplash({ ready, onDone }: { ready: boolean; onDone: () => void }) {
+  const colors = useColors();
+  const styles = useStyles();
   const logo = useSharedValue(0.86);
   const word = useSharedValue(0);
   const out = useSharedValue(1);
@@ -45,10 +47,10 @@ export function AnimatedSplash({ ready, onDone }: { ready: boolean; onDone: () =
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((colors) => StyleSheet.create({
   root: { backgroundColor: colors.navy, alignItems: 'center', justifyContent: 'center', zIndex: 100 },
   center: { width: 200, height: 200, alignItems: 'center', justifyContent: 'center' },
   wordWrap: { position: 'absolute', bottom: '18%', alignItems: 'center', gap: 8 },
   word: { color: '#fff', fontSize: 34, letterSpacing: -1, fontFamily: fonts.display },
   tag: { color: '#9FB0E0', fontSize: 15, fontFamily: fonts.medium },
-});
+}));

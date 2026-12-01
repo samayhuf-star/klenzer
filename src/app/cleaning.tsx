@@ -10,11 +10,13 @@ import { Button } from '../components/Button';
 import { CountUp } from '../components/CountUp';
 import { ScanPulse } from '../components/ScanPulse';
 import { formatBytes } from '../lib/format';
-import { KINDS } from '../lib/kinds';
+import { useKinds } from '../lib/kinds';
 import { CleanRow, useStore } from '../lib/store';
-import { colors, fonts } from '../theme';
+import { fonts, useColors, makeStyles } from '../theme';
 
 export default function Cleaning() {
+  const colors = useColors();
+  const styles = useStyles();
   const { cleaning } = useStore();
   const converting = cleaning?.mode === 'convert';
   const insets = useSafeAreaInsets();
@@ -78,7 +80,9 @@ export default function Cleaning() {
 }
 
 function Row({ row, index, calmCancel }: { row: CleanRow; index: number; calmCancel: boolean }) {
-  const k = KINDS[row.kind];
+  const colors = useColors();
+  const styles = useStyles();
+  const k = useKinds()[row.kind];
   const pct = row.status === 'done' ? 1 : row.count ? row.done / row.count : row.status === 'active' ? 0.1 : 0;
   const bar = useAnimatedStyle(() => ({ width: withTiming(`${Math.round(pct * 100)}%`, { duration: 350 }) }), [pct]);
   const calmRow = calmCancel && row.status === 'cancelled';
@@ -117,7 +121,7 @@ function Row({ row, index, calmCancel }: { row: CleanRow; index: number; calmCan
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((colors) => StyleSheet.create({
   root: { flex: 1, paddingHorizontal: 22 },
   title: { fontFamily: fonts.display, fontSize: 30, color: '#fff', letterSpacing: -0.5, textAlign: 'center' },
   sub: { fontFamily: fonts.bold, fontSize: 20, color: colors.mint },
@@ -129,4 +133,4 @@ const styles = StyleSheet.create({
   track: { height: 6, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.14)', overflow: 'hidden' },
   fill: { height: '100%', borderRadius: 3 },
   note: { fontFamily: fonts.body, fontSize: 12, color: '#B6C3EA' },
-});
+}));

@@ -12,9 +12,11 @@ import { CountUp } from '../components/CountUp';
 import { formatBytes } from '../lib/format';
 import { useStore } from '../lib/store';
 import { RecentlyDeletedSheet } from '../components/RecentlyDeletedSheet';
-import { colors, fonts, shadow } from '../theme';
+import { fonts, shadow, useColors, makeStyles } from '../theme';
 
 export default function Done() {
+  const colors = useColors();
+  const styles = useStyles();
   const { lastFreed, lifetimeFreed, hideRdSheet, setHideRdSheet } = useStore();
   const [sheetOpen, setSheetOpen] = useState(
     () => Platform.OS === 'ios' && !!lastFreed?.toRecentlyDeleted && (lastFreed.bytes ?? 0) > 0 && !hideRdSheet,
@@ -75,7 +77,7 @@ export default function Done() {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((colors) => StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg, paddingHorizontal: 24 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   markWrap: { ...shadow },
@@ -83,7 +85,7 @@ const styles = StyleSheet.create({
   kicker: { fontFamily: fonts.bold, fontSize: 13, letterSpacing: 2, color: colors.blue },
   big: { fontFamily: fonts.display, fontSize: 40, color: colors.ink, letterSpacing: -1, textAlign: 'center', marginTop: 6 },
   sub: { fontFamily: fonts.body, fontSize: 15, lineHeight: 22, color: colors.ink2, textAlign: 'center', maxWidth: 300, marginTop: 8 },
-  total: { fontFamily: fonts.semi, fontSize: 14, color: '#0BAE86', marginTop: 12 },
+  total: { fontFamily: fonts.semi, fontSize: 14, color: colors.green, marginTop: 12 },
   doneBtn: { height: 52, borderRadius: 999, backgroundColor: colors.blue, alignItems: 'center', justifyContent: 'center', marginBottom: 8, shadowColor: colors.blue, shadowOpacity: 0.35, shadowRadius: 16, shadowOffset: { width: 0, height: 8 }, elevation: 4 },
   doneText: { fontFamily: fonts.bold, fontSize: 17, color: '#fff' },
-});
+}));

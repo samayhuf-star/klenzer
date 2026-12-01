@@ -13,7 +13,7 @@ import { FORWARDED_TABS, forwardedInTab, type ForwardedTab } from '../../lib/ori
 import { dupExtras, DuplicateGroup, Item } from '../../lib/scanner';
 import { useStore } from '../../lib/store';
 import { isConvertSupported, pairedVideoSizes } from 'live-photo-convert';
-import { colors, fonts, radius, shadow } from '../../theme';
+import { fonts, radius, shadow, useColors, makeStyles } from '../../theme';
 
 const COPY = {
   duplicates: { title: 'Duplicate', help: 'Photos with the same size and capture time, plus near-identical shots. We keep the largest file in each set; tap any photo to change what’s selected.' },
@@ -41,6 +41,8 @@ function flatBadge(kind: Kind, item: Item): string | undefined {
 const GROUPED: Kind[] = ['duplicates', 'similar', 'videoDuplicates'];
 
 export default function Review() {
+  const colors = useColors();
+  const styles = useStyles();
   const { kind: raw } = useLocalSearchParams<{ kind: string }>();
   const kind = (raw && raw in COPY ? raw : 'screenshots') as Kind;
   const { result, startClean, startConvert, access } = useStore();
@@ -289,6 +291,8 @@ export default function Review() {
 }
 
 function Thumb({ item, size, selected, onPress, badge, showVideo }: { item: Item; size: number; selected: boolean; onPress: () => void; badge?: string; showVideo?: boolean }) {
+  const colors = useColors();
+  const styles = useStyles();
   return (
     <Pressable
       onPress={onPress}
@@ -318,7 +322,7 @@ function Thumb({ item, size, selected, onPress, badge, showVideo }: { item: Item
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((colors) => StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
   top: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingBottom: 10, zIndex: 2 },
   // Fixed-width sides keep the back button clear of the title and of any badges in the grid below.
@@ -338,7 +342,7 @@ const styles = StyleSheet.create({
   check: { position: 'absolute', top: 8, right: 8, width: 22, height: 22, borderRadius: 11, borderWidth: 2, borderColor: '#fff', alignItems: 'center', justifyContent: 'center' },
   checkOn: { backgroundColor: colors.blue },
   checkOff: { backgroundColor: 'rgba(255,255,255,0.7)' },
-  badge: { position: 'absolute', top: 8, left: 8, backgroundColor: '#0BAE86', borderRadius: 999, paddingHorizontal: 7, paddingVertical: 3 },
+  badge: { position: 'absolute', top: 8, left: 8, backgroundColor: colors.green, borderRadius: 999, paddingHorizontal: 7, paddingVertical: 3 },
   badgeText: { fontFamily: fonts.bold, fontSize: 9, letterSpacing: 0.7, color: '#fff' },
   meta: { position: 'absolute', left: 6, bottom: 6, backgroundColor: 'rgba(11,16,32,0.7)', borderRadius: 7, paddingHorizontal: 6, paddingVertical: 2 },
   metaText: { fontFamily: fonts.semi, fontSize: 11, color: '#fff' },
@@ -348,4 +352,4 @@ const styles = StyleSheet.create({
   secondaryBtn: { height: 52, borderRadius: 999, backgroundColor: colors.card, borderWidth: 1.5, borderColor: colors.line, alignItems: 'center', justifyContent: 'center' },
   secondaryText: { fontFamily: fonts.bold, fontSize: 16.5, color: colors.ink, textAlign: 'center', width: '100%', paddingHorizontal: 12 },
   barNote: { fontFamily: fonts.body, fontSize: 12, color: colors.ink3, textAlign: 'center' },
-});
+}));

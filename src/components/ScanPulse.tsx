@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useEffect } from 'react';
 import { View } from 'react-native';
 import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withRepeat, withTiming } from 'react-native-reanimated';
-import { colors } from '../theme';
+import { useColors } from '../theme';
 
 function Wave({ delay, size, color }: { delay: number; size: number; color: string }) {
   const v = useSharedValue(0);
@@ -14,7 +14,9 @@ function Wave({ delay, size, color }: { delay: number; size: number; color: stri
 }
 
 /** Expanding radar rings with a bobbing icon: used while scanning and cleaning. */
-export function ScanPulse({ size = 120, icon = 'sparkles', color = colors.blue }: { size?: number; icon?: string; color?: string }) {
+export function ScanPulse({ size = 120, icon = 'sparkles', color: colorProp }: { size?: number; icon?: string; color?: string }) {
+  const colors = useColors();
+  const color = colorProp ?? colors.blue;
   const reduceMotion = useReducedMotion();
   const bob = useSharedValue(0);
   useEffect(() => {

@@ -8,7 +8,7 @@ import { Button } from '../components/Button';
 import { PressableScale } from '../components/PressableScale';
 import { buy, currentPlanState, loadPlans, manageSubscriptions, openCustomerCenter, type Plan, type PlanState } from '../lib/purchases';
 import { useStore } from '../lib/store';
-import { colors, fonts, radius, shadow } from '../theme';
+import { fonts, radius, shadow, useColors, makeStyles } from '../theme';
 
 const TITLES: Record<Plan['kind'], string> = { yearly: 'Annual', monthly: 'Monthly', weekly: 'Weekly', lifetime: 'Lifetime' };
 
@@ -17,6 +17,8 @@ const TITLES: Record<Plan['kind'], string> = { yearly: 'Annual', monthly: 'Month
  * Lifetime is offered only here, and only to people who already pay for a subscription.
  */
 export default function PlanScreen() {
+  const colors = useColors();
+  const styles = useStyles();
   const insets = useSafeAreaInsets();
   const { isPro } = useStore();
   const [plans, setPlans] = useState<Plan[] | null>(null);
@@ -139,7 +141,7 @@ export default function PlanScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((colors) => StyleSheet.create({
   top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12, paddingBottom: 10 },
   back: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   title: { fontFamily: fonts.bold, fontSize: 18, color: colors.ink },
@@ -158,4 +160,4 @@ const styles = StyleSheet.create({
   lifetimeTitle: { fontFamily: fonts.display, fontSize: 28, color: colors.ink },
   lifetimeBody: { fontFamily: fonts.body, fontSize: 14.5, lineHeight: 21, color: colors.ink2 },
   lifetimeFine: { fontFamily: fonts.body, fontSize: 12.5, lineHeight: 18, color: colors.ink3, textAlign: 'center' },
-});
+}));

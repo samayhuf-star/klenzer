@@ -3,7 +3,7 @@ import { Alert, Linking, Modal, Platform, Pressable, StyleSheet, Switch, Text, V
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { RD_SHEET_COPY } from '../lib/rd-sheet';
 import { Button } from './Button';
-import { colors, fonts } from '../theme';
+import { fonts, useColors, makeStyles } from '../theme';
 
 const PHOTOS_URL = 'photos-redirect://';
 export function RecentlyDeletedSheet({
@@ -19,6 +19,8 @@ export function RecentlyDeletedSheet({
   hidePref: boolean;
   onHidePrefChange: (hide: boolean) => void;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   const insets = useSafeAreaInsets();
   const [canOpen, setCanOpen] = useState(Platform.OS === 'ios');
 
@@ -77,8 +79,8 @@ export function RecentlyDeletedSheet({
   );
 }
 
-const styles = StyleSheet.create({
-  backdrop: { flex: 1, backgroundColor: 'rgba(11,16,32,0.45)' },
+const useStyles = makeStyles((colors) => StyleSheet.create({
+  backdrop: { flex: 1, backgroundColor: colors.scrim },
   sheet: {
     backgroundColor: colors.bg,
     borderTopLeftRadius: 24,
@@ -94,4 +96,4 @@ const styles = StyleSheet.create({
   note: { fontFamily: fonts.body, fontSize: 13, lineHeight: 19, color: colors.ink3 },
   toggleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 6 },
   toggleLabel: { fontFamily: fonts.semi, fontSize: 15, color: colors.ink },
-});
+}));

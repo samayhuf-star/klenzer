@@ -32,7 +32,7 @@ import {
   type ImportSource,
 } from '../lib/vault';
 import { isValidPin, lockRemainingMs, noLockout, PIN_MAX, PIN_MIN, registerFailure, type Lockout, type VaultEntry } from '../lib/vault-logic';
-import { colors, fonts, radius, shadow } from '../theme';
+import { fonts, radius, shadow, useColors, makeStyles } from '../theme';
 
 type Phase = 'loading' | 'setup' | 'confirm' | 'locked' | 'open';
 
@@ -40,6 +40,8 @@ const demoEntries = (): VaultEntry[] =>
   Array.from({ length: 9 }, (_, i) => ({ id: `demo-v${i}`, filename: `IMG_${7000 + i}.HEIC`, mime: 'image/heic', width: 3024, height: 4032, size: 2_400_000 + i * 310_000, createdAt: Date.now() - i * 86_400_000, addedAt: Date.now() }));
 
 export default function SecretAlbum() {
+  const colors = useColors();
+  const styles = useStyles();
   const { runGated } = useStore();
   const [phase, setPhase] = useState<Phase>(DEMO ? 'open' : 'loading');
   const [firstPin, setFirstPin] = useState('');
@@ -315,6 +317,8 @@ export default function SecretAlbum() {
 }
 
 function AlbumGrid({ entries, thumbs, onOpen }: { entries: VaultEntry[]; thumbs: Record<string, string>; onOpen: (e: VaultEntry) => void }) {
+  const colors = useColors();
+  const styles = useStyles();
   const { width } = useWindowDimensions();
   const gap = 6;
   const cell = (width - 40 - gap * 2) / 3;
@@ -346,6 +350,8 @@ function AlbumGrid({ entries, thumbs, onOpen }: { entries: VaultEntry[]; thumbs:
 }
 
 function AlbumFooter({ busy, onAdd, bio, bioOn, onBio }: { busy: boolean; onAdd: () => void; bio: boolean; bioOn: boolean; onBio: (v: boolean) => void }) {
+  const colors = useColors();
+  const styles = useStyles();
   const insets = useSafeAreaInsets();
   return (
     <View style={[styles.footer, { paddingBottom: insets.bottom + 12 }]}>
@@ -362,6 +368,7 @@ function AlbumFooter({ busy, onAdd, bio, bioOn, onBio }: { busy: boolean; onAdd:
 }
 
 function Viewer({ entry, onClose, onRemoved }: { entry: VaultEntry | null; onClose: () => void; onRemoved: () => void }) {
+  const styles = useStyles();
   const insets = useSafeAreaInsets();
   const [uri, setUri] = useState<string | null>(null);
   const [working, setWorking] = useState(false);
@@ -421,6 +428,8 @@ function Viewer({ entry, onClose, onRemoved }: { entry: VaultEntry | null; onClo
 }
 
 function PinPad({ onDigit, onDelete, onEnter, enterLabel, extra, disabled }: { onDigit: (d: string) => void; onDelete: () => void; onEnter: () => void; enterLabel: string; extra?: { icon: string; label: string; onPress: () => void }; disabled?: boolean }) {
+  const colors = useColors();
+  const styles = useStyles();
   const insets = useSafeAreaInsets();
   const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9'];
   return (
@@ -444,6 +453,8 @@ function PinPad({ onDigit, onDelete, onEnter, enterLabel, extra, disabled }: { o
 }
 
 function PinKey({ label, icon, onPress, disabled, accent }: { label: string; icon?: string; onPress: () => void; disabled?: boolean; accent?: boolean }) {
+  const colors = useColors();
+  const styles = useStyles();
   return (
     <PressableScale onPress={onPress} disabled={disabled} accessibilityLabel={label} haptic={false} style={[styles.key, accent && { backgroundColor: colors.blue }]}>
       {icon ? <Ionicons name={icon as keyof typeof Ionicons.glyphMap} size={24} color={colors.ink} /> : <Text style={[styles.keyText, accent && { color: '#fff', fontSize: 17 }]}>{label}</Text>}
@@ -451,7 +462,7 @@ function PinKey({ label, icon, onPress, disabled, accent }: { label: string; ico
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((colors) => StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
   lockTop: { alignItems: 'center', paddingHorizontal: 28, paddingTop: 24, gap: 10 },
   iconWrap: { width: 64, height: 64, borderRadius: 32, backgroundColor: colors.blueSoft, alignItems: 'center', justifyContent: 'center' },
@@ -478,4 +489,4 @@ const styles = StyleSheet.create({
   viewerBtn: { width: 44, height: 44, borderRadius: 22, backgroundColor: 'rgba(255,255,255,0.12)', alignItems: 'center', justifyContent: 'center' },
   viewerMeta: { fontFamily: fonts.medium, fontSize: 14, color: '#C8D3F2' },
   viewerActions: { flexDirection: 'row', gap: 12, paddingHorizontal: 20 },
-});
+}));
