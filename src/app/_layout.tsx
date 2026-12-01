@@ -3,10 +3,11 @@ import { Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold, us
 import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AnimatedSplash } from '../components/AnimatedSplash';
+import { initOneSignal } from '../lib/push';
 import { StoreProvider, useStore } from '../lib/store';
 import { colors } from '../theme';
 
@@ -43,6 +44,10 @@ function Shell() {
 }
 
 export default function RootLayout() {
+  useEffect(() => {
+    initOneSignal();
+  }, []);
+
   return (
     <SafeAreaProvider>
       <StoreProvider>

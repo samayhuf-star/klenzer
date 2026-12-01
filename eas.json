@@ -6,18 +6,27 @@
   "build": {
     "development": {
       "developmentClient": true,
-      "distribution": "internal"
+      "distribution": "internal",
+      "env": {
+        "EXPO_PUBLIC_ONESIGNAL_APP_ID": "6849a926-8ea6-4413-8531-b6fab30ce812"
+      }
     },
     "preview": {
       "distribution": "internal",
       "android": {
         "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_ONESIGNAL_APP_ID": "6849a926-8ea6-4413-8531-b6fab30ce812"
       }
     },
     "production": {
       "autoIncrement": true,
       "android": {
         "buildType": "app-bundle"
+      },
+      "env": {
+        "EXPO_PUBLIC_ONESIGNAL_APP_ID": "6849a926-8ea6-4413-8531-b6fab30ce812"
       }
     },
     "simulator": {
@@ -28,6 +37,9 @@
       },
       "android": {
         "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_ONESIGNAL_APP_ID": "6849a926-8ea6-4413-8531-b6fab30ce812"
       }
     }
   },

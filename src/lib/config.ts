@@ -4,3 +4,9 @@ export const PRIVACY_URL = 'https://klenzer.online/privacy/';
 export const SUPPORT_URL = 'https://klenzer.online/support/';
 export const APP_NAME = 'Ai Klenzer - Phone Storage Cleaner';
 export const APP_SHORT_NAME = 'Ai Klenzer';
+
+/**
+ * Public OneSignal App ID (not a secret). Used when `EXPO_PUBLIC_ONESIGNAL_APP_ID`
+ * and `extra.oneSignalAppId` are both unset, so local startup still initializes.
+ */
+export const ONESIGNAL_APP_ID = '6849a926-8ea6-4413-8531-b6fab30ce812';
