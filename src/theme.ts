@@ -1,21 +1,27 @@
 export const colors = {
-  bg: '#F4F7FF',
-  card: '#FFFFFF',
-  ink: '#0B1020',
-  ink2: '#4A5470',
-  ink3: '#8A93AD',
-  line: '#E0E7F5',
-  mint: '#19E3B1',
-  blue: '#2563EB',
-  blueSoft: '#DBEAFE',
-  mintSoft: '#DDFBF2',
-  danger: '#F2455C',
-  dangerSoft: '#FFE9EC',
-  amber: '#FF9F1C',
-  amberSoft: '#FFF1DB',
-  violet: '#6366F1',
-  violetSoft: '#E0E7FF',
-  navy: '#0B1020',
+  bg: '#F7F2FF',
+  bgMint: '#E7FFF6',
+  card: '#FFFBFF',
+  ink: '#3A3158',
+  ink2: '#6D6488',
+  ink3: '#9A91B2',
+  line: '#E7DEF6',
+  mint: '#5DDCB8',
+  mintDeep: '#1FA87A',
+  blue: '#7C5CBF',
+  blueSoft: '#EDE4FF',
+  mintSoft: '#DDFBF3',
+  danger: '#F07186',
+  dangerSoft: '#FFE4EA',
+  amber: '#E8A84A',
+  amberSoft: '#FFF3DC',
+  violet: '#A78BFA',
+  violetSoft: '#F3E8FF',
+  navy: '#3A3158',
+  bow: '#7C5CBF',
+  wool: '#FFFBFF',
+  blush: '#FFC2D4',
+  face: '#FFE4CC',
 };
 
 export const fonts = {
@@ -26,11 +32,11 @@ export const fonts = {
   display: 'Fraunces_700Bold',
 };
 
-export const radius = { sm: 12, md: 18, lg: 26, pill: 999 };
+export const radius = { sm: 14, md: 20, lg: 28, pill: 999 };
 
 export const shadow = {
-  shadowColor: '#1E3A8A',
-  shadowOpacity: 0.08,
+  shadowColor: '#7C5CBF',
+  shadowOpacity: 0.12,
   shadowRadius: 18,
   shadowOffset: { width: 0, height: 8 },
   elevation: 3,
