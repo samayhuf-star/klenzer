@@ -1,9 +1,22 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { router } from 'expo-router';
 import * as MediaLibrary from 'expo-media-library/legacy';
 import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, Linking, Platform } from 'react-native';
+import { Alert, AppState, Linking, Platform } from 'react-native';
+import {
+  Allowance,
+  consumeAllowance,
+  crossLimitMessage,
+  decideGate,
+  normalizeAllowance,
+  parseAllowance,
+  remainingFree,
+  shouldOpenDailyLimit,
+  takeAcrossGroups,
+} from './gating';
 import { DiskInfo, getDiskInfo, getDiskInfoSync } from './disk';
 import { Kind } from './kinds';
+import { initIAP, onEntitlementChange, refreshEntitlements } from './purchases';
 import { deleteItems, Item, Progress, ScanResult, scanLibrary } from './scanner';
 import { clearTemp, tempBytes } from './temp';
 import { disableReminders, enableReminders, permissionState, remindersPref, scheduleReminders } from './reminders';
@@ -12,20 +25,23 @@ type Access = 'unknown' | 'granted' | 'limited' | 'denied';
 
 export type CleanRow = {
   kind: Kind;
-  count: number; // items (files for temp)
+  count: number;
   bytes: number;
   done: number;
   status: 'pending' | 'active' | 'done' | 'cancelled';
   note?: string;
 };
-export type Cleaning = { rows: CleanRow[]; phase: 'working' | 'finished' | 'cancelled' | 'error'; freed: number };
+export type Cleaning = { rows: CleanRow[]; phase: 'working' | 'finished' | 'cancelled' | 'error'; freed: number; mode?: 'delete' | 'convert' };
 export type CleanPlan = { kind: Kind; items: Item[] }[];
 type Pending = { bytes: number; baselineFree: number };
+export type LastFreed = { bytes: number; count: number; action?: 'delete' | 'convert' };
 
 type Ctx = {
   ready: boolean;
   onboarded: boolean;
   finishOnboarding: () => void;
+  paywallPending: boolean;
+  clearPaywallPending: () => void;
   access: Access;
   canAskAgain: boolean;
   requestAccess: () => Promise<Access>;
@@ -39,24 +55,35 @@ type Ctx = {
   scan: () => Promise<void>;
   cancelScan: () => void;
   cleaning: Cleaning | null;
-  clean: (plan: CleanPlan) => Promise<void>;
+  /** Every delete goes through the daily allowance. Scanning never calls this. */
+  startClean: (plan: CleanPlan) => void;
+  /** Live Photo convert is Pro only. */
+  startConvert: (items: Item[], videoBytes?: number) => void;
+  /** Continues a clean or convert that was waiting on a purchase. */
+  completeUnlock: () => void;
+  isPro: boolean;
+  freeLeft: number;
   tempSize: number;
   pending: Pending | null;
   dismissPending: () => void;
   openPhotos: () => void;
   reminders: boolean;
   setReminders: (on: boolean) => Promise<'on' | 'off' | 'blocked'>;
-  /** Space Klenzer has actually given back (on iOS: only once Recently Deleted is emptied). */
   lifetimeFreed: number;
-  /** Every photo, video and temp file Klenzer has removed, so the total moves even when sizes are unknown. */
   lifetimeItems: number;
-  lastFreed: { bytes: number; count: number } | null;
+  lastFreed: LastFreed | null;
 };
 
-const KEYS = { onboarded: 'klenzer.onboarded.v1', freed: 'klenzer.freed.v1', items: 'klenzer.items.v1', pending: 'klenzer.pending.v1' };
+const KEYS = {
+  onboarded: 'klenzer.onboarded.v1',
+  freed: 'klenzer.freed.v1',
+  items: 'klenzer.items.v1',
+  pending: 'klenzer.pending.v1',
+  allowance: 'klenzer.allowance.v1',
+  paywallPending: 'klenzer.paywall.pending.v1',
+  convertPending: 'klenzer.convert.pending.v1',
+};
 
-// Apple has no public link to Recently Deleted. Photos does handle this internal route (iOS 16+, behind Face ID);
-// if a future iOS drops it we fall back to opening Photos itself.
 const RECENTLY_DELETED_URL = 'photos-navigation://album?name=recently-deleted';
 const StoreCtx = createContext<Ctx>(null as never);
 export const useStore = () => useContext(StoreCtx);
@@ -67,6 +94,7 @@ const toAccess = (p: MediaLibrary.PermissionResponse): Access =>
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
   const [onboarded, setOnboarded] = useState(false);
+  const [paywallPending, setPaywallPending] = useState(false);
   const [access, setAccess] = useState<Access>('unknown');
   const [canAskAgain, setCanAskAgain] = useState(true);
   const [disk, setDisk] = useState<DiskInfo>(() => getDiskInfoSync());
@@ -75,26 +103,43 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [result, setResult] = useState<ScanResult | null>(null);
   const [lifetimeFreed, setLifetimeFreed] = useState(0);
   const [lifetimeItems, setLifetimeItems] = useState(0);
-  const [lastFreed, setLastFreed] = useState<{ bytes: number; count: number } | null>(null);
+  const [lastFreed, setLastFreed] = useState<LastFreed | null>(null);
   const [cleaning, setCleaning] = useState<Cleaning | null>(null);
   const [tempSize, setTempSize] = useState(0);
   const [pending, setPending] = useState<Pending | null>(null);
   const [reminders, setRemindersState] = useState(false);
+  const [isPro, setIsPro] = useState(false);
+  const [allowance, setAllowance] = useState<Allowance | null>(null);
+  const [dayTick, setDayTick] = useState(0);
   const signal = useRef({ cancelled: false });
+  const allowanceRef = useRef<Allowance | null>(null);
+  const isProRef = useRef(false);
+  const afterUnlock = useRef<CleanPlan | null>(null);
+  const afterUnlockConvert = useRef<{ items: Item[]; videoBytes: number } | null>(null);
+
+  useEffect(() => {
+    isProRef.current = isPro;
+  }, [isPro]);
 
   useEffect(() => {
     (async () => {
       try {
-        const [o, f, it, pd] = await Promise.all([
+        const [o, f, it, pd, allow, wall] = await Promise.all([
           AsyncStorage.getItem(KEYS.onboarded),
           AsyncStorage.getItem(KEYS.freed),
           AsyncStorage.getItem(KEYS.items),
           AsyncStorage.getItem(KEYS.pending),
+          AsyncStorage.getItem(KEYS.allowance),
+          AsyncStorage.getItem(KEYS.paywallPending),
         ]);
         setOnboarded(o === '1');
         setLifetimeFreed(Number(f) || 0);
         setLifetimeItems(Number(it) || 0);
         if (pd) setPending(JSON.parse(pd));
+        const normalized = normalizeAllowance(parseAllowance(allow), new Date());
+        allowanceRef.current = normalized;
+        setAllowance(normalized);
+        setPaywallPending(wall === '1');
       } catch {}
       try {
         setRemindersState((await remindersPref()) && (await permissionState()) === 'granted');
@@ -108,9 +153,49 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     })();
   }, []);
 
+  useEffect(() => {
+    let stop = () => {};
+    let alive = true;
+    (async () => {
+      try {
+        await initIAP();
+        const pro = await refreshEntitlements();
+        if (alive) {
+          setIsPro(pro);
+          if (pro) {
+            setPaywallPending(false);
+            AsyncStorage.removeItem(KEYS.paywallPending).catch(() => {});
+          }
+        }
+      } catch {}
+      if (!alive) return;
+      stop = onEntitlementChange((pro) => {
+        if (!alive) return;
+        setIsPro(pro);
+        if (pro) {
+          setPaywallPending(false);
+          AsyncStorage.removeItem(KEYS.paywallPending).catch(() => {});
+        }
+      });
+    })();
+    return () => {
+      alive = false;
+      stop();
+    };
+  }, []);
+
   const finishOnboarding = useCallback(() => {
     setOnboarded(true);
-    AsyncStorage.setItem(KEYS.onboarded, '1').catch(() => {});
+    setPaywallPending(true);
+    AsyncStorage.multiSet([
+      [KEYS.onboarded, '1'],
+      [KEYS.paywallPending, '1'],
+    ]).catch(() => {});
+  }, []);
+
+  const clearPaywallPending = useCallback(() => {
+    setPaywallPending(false);
+    AsyncStorage.removeItem(KEYS.paywallPending).catch(() => {});
   }, []);
 
   const requestAccess = useCallback(async () => {
@@ -121,7 +206,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     return a;
   }, []);
 
-  // Disk reads are async on iOS; ignore any answer that arrives after a newer one was requested.
   const diskSeq = useRef(0);
   const refreshDisk = useCallback(() => {
     const seq = ++diskSeq.current;
@@ -147,8 +231,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  // Recently Deleted was emptied: that space is now really free, so it joins the lifetime total.
-  // Read through a ref so a double-fired effect can't count the same bytes twice.
   const pendingRef = useRef<Pending | null>(null);
   useEffect(() => {
     pendingRef.current = pending;
@@ -162,12 +244,19 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     AsyncStorage.removeItem(KEYS.pending).catch(() => {});
   }, [addFreed]);
 
-  // The OS updates free space lazily, so re-read it whenever the app comes back to the foreground
-  // (e.g. after the user empties Recently Deleted in Photos) and keep polling for a while after a clean.
   useEffect(() => {
-    refreshDisk();
-    const sub = AppState.addEventListener('change', (s) => s === 'active' && refreshDisk());
-    return () => sub.remove();
+    const kick = () => {
+      refreshDisk();
+      setDayTick((n) => n + 1);
+    };
+    const t = setTimeout(kick, 0);
+    const sub = AppState.addEventListener('change', (s) => {
+      if (s === 'active') kick();
+    });
+    return () => {
+      clearTimeout(t);
+      sub.remove();
+    };
   }, [refreshDisk]);
 
   const pollDisk = useCallback(() => {
@@ -178,12 +267,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }, 1500);
   }, [refreshDisk]);
 
-  // Recently Deleted is emptied outside the app; notice it when free space has actually grown.
   useEffect(() => {
     if (pending && disk.free - pending.baselineFree >= pending.bytes * 0.5) settlePending();
   }, [disk.free, pending, settlePending]);
 
-  // Every time the user opens the app, push all reminders back so active users aren't nagged.
   useEffect(() => {
     if (!ready) return;
     scheduleReminders({ pendingBytes: pending?.bytes });
@@ -208,7 +295,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [settlePending, refreshDisk]);
 
   const openPhotos = useCallback(async () => {
-    // Apple gives apps no way to empty Recently Deleted, so hand the user straight to that album in Photos.
     if (Platform.OS !== 'ios') {
       Linking.openURL('content://media/internal/images/media').catch(() => Linking.openSettings());
       return;
@@ -246,7 +332,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const patch = (fn: (rows: CleanRow[]) => CleanRow[], extra: Partial<Cleaning> = {}) =>
     setCleaning((c) => (c ? { ...c, ...extra, rows: fn(c.rows) } : c));
 
-  const clean = useCallback(async (plan: CleanPlan) => {
+  const clean = useCallback(async (plan: CleanPlan): Promise<number> => {
     const rows: CleanRow[] = plan.map(({ kind, items }) => ({
       kind,
       count: kind === 'temp' ? 0 : items.length,
@@ -254,12 +340,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       done: 0,
       status: 'pending',
     }));
-    setCleaning({ rows, phase: 'working', freed: 0 });
-    let freed = 0; // removed by this clean (shown on the Done screen)
-    let freedNow = 0; // space actually returned right now (lifetime total)
+    setCleaning({ rows, phase: 'working', freed: 0, mode: 'delete' });
+    let freed = 0;
+    let freedNow = 0;
 
     try {
-      // 1. Temporary files: no OS dialog, so progress is real, file by file.
       const ti = plan.findIndex((p) => p.kind === 'temp');
       if (ti >= 0) {
         patch((r) => r.map((x, i) => (i === ti ? { ...x, status: 'active' } : x)));
@@ -271,7 +356,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         patch((r) => r.map((x, i) => (i === ti ? { ...x, status: 'done', bytes: n } : x)));
       }
 
-      // 2. Photos & videos: one OS confirmation covers everything chosen.
       const media = plan.filter((p) => p.kind !== 'temp');
       const all = media.flatMap((p) => p.items);
       if (all.length) {
@@ -282,15 +366,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             phase: 'cancelled',
             freed,
           });
-          addFreed(freedNow); // temporary files were still cleared
+          addFreed(freedNow);
           refreshDisk();
-          return;
+          return ti >= 0 ? 1 : 0;
         }
         const gone = new Set(all.map((i) => i.id));
         const mediaBytes = all.reduce((n, i) => n + i.size, 0);
         freed += mediaBytes;
         freedNow += mediaBytes;
-        // Rows complete one after another so the user can see each subcategory finish.
         for (let i = 0; i < media.length; i++) {
           patch((r) => r.map((x) => (x.kind === media[i].kind ? { ...x, status: 'done', done: x.count, note: undefined } : x)));
           await new Promise((res) => setTimeout(res, 350));
@@ -310,7 +393,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             },
         );
         if (Platform.OS === 'ios' && mediaBytes > 0) {
-          // Photos keeps these in Recently Deleted for 30 days, so the space isn't free yet.
           freedNow -= mediaBytes;
           const baselineFree = pending?.baselineFree ?? (await getDiskInfo()).free;
           const next = { bytes: mediaBytes + (pending?.bytes ?? 0), baselineFree };
@@ -320,17 +402,162 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       }
 
       const count = plan.reduce((n, p) => n + (p.kind === 'temp' ? 0 : p.items.length), 0);
-      setLastFreed({ bytes: freed, count });
+      setLastFreed({ bytes: freed, count, action: 'delete' });
       addFreed(freedNow);
       addItems(count);
       patch((r) => r, { phase: 'finished', freed });
       refreshDisk();
       pollDisk();
+      return all.length + (ti >= 0 ? 1 : 0);
     } catch {
       patch((r) => r, { phase: 'error', freed });
       refreshDisk();
+      return 0;
     }
   }, [pending, refreshDisk, pollDisk, addFreed, addItems]);
+
+  const convertLive = useCallback(async (items: Item[], videoBytes = 0) => {
+    const { convertToStills } = await import('live-photo-convert');
+    const count = items.length;
+    const estimate = videoBytes > 0 ? videoBytes : items.reduce((n, i) => n + i.size, 0);
+    setCleaning({
+      rows: [{ kind: 'live', count, bytes: estimate, done: 0, status: 'active', note: 'Waiting for your confirmation…' }],
+      phase: 'working',
+      freed: 0,
+      mode: 'convert',
+    });
+    try {
+      const outcome = await convertToStills(items.map((i) => i.id));
+      const doneIds = new Set(outcome.convertedIds);
+      if (outcome.pendingIds.length) {
+        await AsyncStorage.setItem(KEYS.convertPending, JSON.stringify(outcome.pendingIds));
+      } else {
+        await AsyncStorage.removeItem(KEYS.convertPending);
+      }
+      if (doneIds.size === 0) {
+        const cancelled = outcome.pendingIds.length > 0;
+        setCleaning({
+          rows: [{ kind: 'live', count, bytes: estimate, done: 0, status: cancelled ? 'cancelled' : 'done', note: cancelled ? 'You cancelled the confirmation.' : 'Nothing was converted.' }],
+          phase: cancelled ? 'cancelled' : 'error',
+          freed: 0,
+          mode: 'convert',
+        });
+        return;
+      }
+      const saved = outcome.videoBytesSaved || items.filter((i) => doneIds.has(i.id)).reduce((n, i) => n + i.size, 0);
+      setResult(
+        (r) =>
+          r && {
+            ...r,
+            livePhotos: r.livePhotos.filter((i) => !doneIds.has(i.id)),
+            duplicates: r.duplicates
+              .map((g) => ({ ...g, items: g.items.filter((i) => !doneIds.has(i.id)) }))
+              .filter((g) => g.items.length > 1),
+          },
+      );
+      setLastFreed({ bytes: saved, count: doneIds.size, action: 'convert' });
+      setCleaning({
+        rows: [{ kind: 'live', count: doneIds.size, bytes: saved, done: doneIds.size, status: 'done' }],
+        phase: 'finished',
+        freed: saved,
+        mode: 'convert',
+      });
+      refreshDisk();
+      pollDisk();
+    } catch {
+      setCleaning({
+        rows: [{ kind: 'live', count, bytes: estimate, done: 0, status: 'cancelled', note: 'Nothing was converted.' }],
+        phase: 'error',
+        freed: 0,
+        mode: 'convert',
+      });
+    }
+  }, [refreshDisk, pollDisk]);
+
+  const spendFree = useCallback((items: number) => {
+    if (items <= 0 || isProRef.current) return;
+    const next = consumeAllowance(allowanceRef.current, items, new Date());
+    allowanceRef.current = next;
+    setAllowance(next);
+    AsyncStorage.setItem(KEYS.allowance, JSON.stringify(next)).catch(() => {});
+  }, []);
+
+  const freeLeftNow = () => remainingFree(allowanceRef.current, new Date());
+
+  const startClean = useCallback(
+    (plan: CleanPlan) => {
+      const hasTemp = plan.some((p) => p.kind === 'temp');
+      const mediaCount = plan.reduce((n, p) => n + (p.kind === 'temp' ? 0 : p.items.length), 0);
+      const total = mediaCount + (hasTemp ? 1 : 0);
+      if (total <= 0) return;
+      const run = (p: CleanPlan, counts: boolean) => {
+        router.push('/cleaning');
+        void clean(p).then((done) => {
+          if (counts) spendFree(done);
+        });
+      };
+      const remaining = freeLeftNow();
+      const d = decideGate({ isPro: isProRef.current, feature: 'delete', count: total, remaining });
+      if (!d.needsPaywall) return run(plan, d.countsAgainstAllowance);
+      const upgrade = (placement: 'daily-limit' | 'pro') => {
+        afterUnlock.current = plan;
+        afterUnlockConvert.current = null;
+        router.push({ pathname: '/paywall', params: { placement } });
+      };
+      if (shouldOpenDailyLimit({ isPro: isProRef.current, remaining, count: total })) return upgrade('daily-limit');
+      const freePlan = takeAcrossGroups(plan, d.freeNow - (hasTemp ? 1 : 0), (g) => g.kind === 'temp');
+      const buttons: { text: string; style?: 'cancel'; onPress?: () => void }[] = [{ text: 'Not now', style: 'cancel' }];
+      if (d.freeNow > 0) buttons.push({ text: `Clean ${d.freeNow.toLocaleString('en-US')} free`, onPress: () => run(freePlan, true) });
+      buttons.push({ text: 'See Pro', onPress: () => upgrade('pro') });
+      Alert.alert('Daily free limit', crossLimitMessage(d.freeNow, mediaCount || total), buttons);
+    },
+    [clean, spendFree],
+  );
+
+  const startConvert = useCallback(
+    (items: Item[], videoBytes = 0) => {
+      if (!items.length) return;
+      if (Platform.OS !== 'ios') {
+        Alert.alert('Available on iPhone', 'Convert to still uses Live Photos and is available on iPhone.');
+        return;
+      }
+      if (access === 'limited' || access === 'denied' || access === 'unknown') {
+        Alert.alert('Full photo access needed', 'Converting a Live Photo to a still needs access to your whole library so the still can keep its album and details.', [
+          { text: 'Not now', style: 'cancel' },
+          { text: 'Allow access', onPress: () => void requestAccess() },
+        ]);
+        return;
+      }
+      const d = decideGate({ isPro: isProRef.current, feature: 'convert', count: items.length, remaining: 0 });
+      if (!d.needsPaywall) {
+        router.push('/cleaning');
+        void convertLive(items, videoBytes);
+        return;
+      }
+      afterUnlockConvert.current = { items, videoBytes };
+      afterUnlock.current = null;
+      router.push({ pathname: '/paywall', params: { placement: 'convert' } });
+    },
+    [access, requestAccess, convertLive],
+  );
+
+  const completeUnlock = useCallback(() => {
+    const plan = afterUnlock.current;
+    const convert = afterUnlockConvert.current;
+    afterUnlock.current = null;
+    afterUnlockConvert.current = null;
+    if (convert) {
+      router.replace('/cleaning');
+      void convertLive(convert.items, convert.videoBytes);
+      return;
+    }
+    if (plan) {
+      router.replace('/cleaning');
+      void clean(plan);
+      return;
+    }
+    router.replace('/');
+  }, [clean, convertLive]);
 
   const manageLimited = useCallback(async () => {
     try {
@@ -338,13 +565,26 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     } catch {}
   }, []);
 
+  useEffect(() => {
+    const now = new Date();
+    const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 2).getTime();
+    const t = setTimeout(() => setDayTick((n) => n + 1), Math.max(1000, midnight - now.getTime()));
+    return () => clearTimeout(t);
+  }, [dayTick]);
+
+  const freeLeft = useMemo(() => {
+    void dayTick;
+    return isPro ? Number.POSITIVE_INFINITY : remainingFree(allowance, new Date());
+  }, [allowance, dayTick, isPro]);
+
   const value = useMemo<Ctx>(
     () => ({
-      ready, onboarded, finishOnboarding, access, canAskAgain, requestAccess,
+      ready, onboarded, finishOnboarding, paywallPending, clearPaywallPending, access, canAskAgain, requestAccess,
       openSettings: () => Linking.openSettings(), manageLimited,
-      disk, refreshDisk, scanning, progress, result, scan, cancelScan, cleaning, clean, tempSize, pending, dismissPending, openPhotos, reminders, setReminders, lifetimeFreed, lifetimeItems, lastFreed,
+      disk, refreshDisk, scanning, progress, result, scan, cancelScan, cleaning, startClean, startConvert, completeUnlock, isPro, freeLeft,
+      tempSize, pending, dismissPending, openPhotos, reminders, setReminders, lifetimeFreed, lifetimeItems, lastFreed,
     }),
-    [ready, onboarded, finishOnboarding, access, canAskAgain, requestAccess, manageLimited, disk, refreshDisk, scanning, progress, result, scan, cancelScan, cleaning, clean, tempSize, pending, dismissPending, openPhotos, reminders, setReminders, lifetimeFreed, lifetimeItems, lastFreed],
+    [ready, onboarded, finishOnboarding, paywallPending, clearPaywallPending, access, canAskAgain, requestAccess, manageLimited, disk, refreshDisk, scanning, progress, result, scan, cancelScan, cleaning, startClean, startConvert, completeUnlock, isPro, freeLeft, tempSize, pending, dismissPending, openPhotos, reminders, setReminders, lifetimeFreed, lifetimeItems, lastFreed],
   );
   return <StoreCtx.Provider value={value}>{children}</StoreCtx.Provider>;
 }

@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { PastelScreen } from '../components/PastelScreen';
 import { PressableScale } from '../components/PressableScale';
 import { PRIVACY_SECTIONS, PRIVACY_UPDATED } from '../lib/privacy';
 import { colors, fonts } from '../theme';
@@ -9,7 +10,7 @@ import { colors, fonts } from '../theme';
 export default function Privacy() {
   const insets = useSafeAreaInsets();
   return (
-    <View style={{ flex: 1, backgroundColor: colors.bg }}>
+    <PastelScreen>
       <View style={[styles.top, { paddingTop: insets.top + 6 }]}>
         <PressableScale onPress={() => router.back()} accessibilityLabel="Back" style={styles.back}>
           <Ionicons name="chevron-back" size={24} color={colors.ink} />
@@ -26,7 +27,7 @@ export default function Privacy() {
           </View>
         ))}
       </ScrollView>
-    </View>
+    </PastelScreen>
   );
 }
 

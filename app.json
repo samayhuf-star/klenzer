@@ -3,11 +3,11 @@
     "name": "Ai Klenzer",
     "slug": "klenzer",
     "scheme": "klenzer",
-    "version": "1.1.0",
+    "version": "1.2.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
-    "backgroundColor": "#F6F8FC",
+    "backgroundColor": "#F6E9FF",
     "ios": {
       "bundleIdentifier": "com.krosz.klenzer",
       "supportsTablet": false,
@@ -80,14 +80,14 @@
           "image": "./assets/splash-icon.png",
           "imageWidth": 200,
           "resizeMode": "contain",
-          "backgroundColor": "#0B1020"
+          "backgroundColor": "#F6E9FF"
         }
       ],
       [
         "expo-media-library",
         {
-          "photosPermission": "Klenzer reads your photo library on-device to find duplicates, screenshots and large videos. Nothing is uploaded, and nothing is deleted until you confirm.",
-          "savePhotosPermission": false,
+          "photosPermission": "Klenzer reads your photo library on this device to find duplicates, screenshots, Live Photos and large videos, and to convert a Live Photo to a still when you ask. Nothing is uploaded, and nothing is deleted until you confirm.",
+          "savePhotosPermission": "Klenzer saves a still photo when you convert a Live Photo. Nothing is uploaded.",
           "granularPermissions": [
             "photo",
             "video"
