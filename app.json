@@ -78,6 +78,7 @@
       "favicon": "./assets/favicon.png"
     },
     "plugins": [
+      "./plugins/withoutOneSignalAppGroup",
       [
         "onesignal-expo-plugin",
         {
