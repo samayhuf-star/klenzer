@@ -3,6 +3,7 @@ import { consumeAllowance, dailyLimitReached, decideGate, FREE_DAILY_ACTIONS, fr
 import { mascotHook, mascotMood, STORAGE_HEAVY_MIN, STORAGE_LIGHT_MAX } from './mascot';
 import { DAILY_LIMIT_TITLE, GO_UNLIMITED, HOME_BANNER_TITLE, MAYBE_LATER, PAYWALL_PLACEMENTS, paywallCopy, plansForPaywall, postScanHeadline, PRESERVED_PRODUCT_IDS, purchaseCta, showStorageBanner, speechLine, TRIAL_CTA } from './paywall';
 import { RC_ENTITLEMENT } from './config';
+import { CARE_BODY, CARE_TITLE } from './home-dashboard';
 import { ONBOARDING_SLIDES } from './onboarding-copy';
 import { PRIVACY_SECTIONS } from './privacy';
 import fs from 'fs';
@@ -155,6 +156,8 @@ describe('copy audit', () => {
     mascotHook('heavy'),
     mascotHook('calm'),
     HOME_BANNER_TITLE,
+    CARE_TITLE,
+    CARE_BODY,
     GO_UNLIMITED,
     TRIAL_CTA,
     MAYBE_LATER,

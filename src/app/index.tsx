@@ -15,6 +15,7 @@ import { formatBytes } from '../lib/format';
 import { FREE_DAILY_ACTIONS, remainingLine } from '../lib/gating';
 import { KINDS } from '../lib/kinds';
 import { mascotHook, mascotMood, usedRatio } from '../lib/mascot';
+import { CARE_BODY, CARE_TITLE, homeDashboard, HOME_TABS, QUICK_ACTIONS } from '../lib/home-dashboard';
 import { HOME_BANNER_TITLE, postScanHeadline, showStorageBanner, speechLine } from '../lib/paywall';
 import { reclaimableBytes } from '../lib/reclaim';
 import { dupExtraCount, dupExtras, dupReclaimable, sum } from '../lib/scanner';
@@ -29,9 +30,12 @@ export default function Home() {
   const {
     disk, access, canAskAgain, requestAccess, openSettings, manageLimited, scanning, progress, result, scan, cancelScan,
     lifetimeFreed, lifetimeItems, refreshDisk, tempSize, startClean, pending, dismissPending, openPhotos, isPro, freeLeft,
+    reminders, setReminders,
   } = useStore();
   const [dismissedBubbles, setDismissedBubbles] = useState<string[]>([]);
   const [dismissedScanAt, setDismissedScanAt] = useState<number | null>(null);
+  const [careOpen, setCareOpen] = useState(false);
+  const chrome = homeDashboard(scanning);
 
   useFocusEffect(
     useCallback(() => {
@@ -82,11 +86,49 @@ export default function Home() {
     router.push({ pathname: '/paywall', params: { placement } });
   };
 
+  const runClean = () => {
+    if (!result) {
+      Alert.alert('Scan first', 'Scanning is free. After that you choose what to clear. Nothing is deleted until you confirm.');
+      return;
+    }
+    const plan = [
+      ...(result.duplicates.length ? [{ kind: 'duplicates' as const, items: result.duplicates.flatMap(dupExtras) }] : []),
+      ...(tempSize > 0 ? [{ kind: 'temp' as const, items: [] }] : []),
+    ];
+    if (!plan.length) {
+      Alert.alert('Nothing selected', 'Open a list below and pick the items you want to remove. Nothing is deleted until you confirm.');
+      return;
+    }
+    Alert.alert('Clean these items?', 'Your phone will ask you to confirm before any photo or video is deleted.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Continue', onPress: () => startClean(plan) },
+    ]);
+  };
+
+  const onQuickAction = (id: (typeof QUICK_ACTIONS)[number]['id']) => {
+    if (id === 'clean') runClean();
+    else if (id === 'scan') {
+      if (scanning) cancelScan();
+      else void scan();
+    } else if (id === 'care') setCareOpen((open) => !open);
+    else openPaywall('settings');
+  };
+
+  const onTab = (id: (typeof HOME_TABS)[number]['id']) => {
+    if (id === 'home') {
+      if (scanning) cancelScan();
+      return;
+    }
+    if (id === 'scan') onQuickAction('scan');
+    else if (id === 'clean') runClean();
+    else onQuickAction('shop');
+  };
+
   return (
     <PastelScreen>
       <ScrollView
         style={{ flex: 1 }}
-        contentContainerStyle={{ paddingTop: insets.top + 8, paddingBottom: insets.bottom + 28, paddingHorizontal: 20 }}
+        contentContainerStyle={{ paddingTop: insets.top + 8, paddingBottom: insets.bottom + 108, paddingHorizontal: 20 }}
         showsVerticalScrollIndicator={false}>
         <View style={styles.header}>
           <Text style={styles.brandText}>Klenzer</Text>
@@ -95,14 +137,38 @@ export default function Home() {
           </PressableScale>
         </View>
 
-        <Animated.View entering={FadeInDown.duration(500)} style={[styles.card, styles.hero]}>
+        {chrome.showStorageCard && <Animated.View entering={FadeInDown.duration(500)} testID="home-storage" style={[styles.card, styles.hero]}>
           <Sheep mood={mood} size={sheepSize} />
           <Text style={styles.hook}>{mascotHook(mood)}</Text>
           <CountUp value={disk.free} format={(n) => formatBytes(n)} style={styles.big} />
           <Text style={styles.sub}>free of {formatBytes(disk.total, 0)} · {disk.total ? `${Math.round(ratio * 100)}% used` : 'checking storage'}</Text>
           {!isPro && <Text style={styles.allowance}>{remainingLine(freeLeft)} · {FREE_DAILY_ACTIONS} a day</Text>}
           {isPro && <Text style={styles.allowance}>Pro · unlimited cleanups</Text>}
-        </Animated.View>
+        </Animated.View>}
+
+        {chrome.showQuickActions && (
+          <View style={styles.actions} testID="home-actions">
+            {QUICK_ACTIONS.map((action) => (
+              <PressableScale
+                key={action.id}
+                testID={`home-action-${action.id}`}
+                onPress={() => onQuickAction(action.id)}
+                style={styles.action}
+                accessibilityLabel={action.id === 'scan' && scanning ? 'Cancel scan' : action.label}>
+                <Ionicons name={actionIcon(action.id)} size={20} color={colors.blue} />
+                <Text style={styles.actionLabel}>{action.id === 'scan' && scanning ? 'Cancel' : action.label}</Text>
+              </PressableScale>
+            ))}
+          </View>
+        )}
+
+        {careOpen && (
+          <View style={[styles.card, styles.care]}>
+            <Text style={styles.careTitle}>{CARE_TITLE}</Text>
+            <Text style={styles.note}>{CARE_BODY}</Text>
+            <Button variant="ghost" label={reminders ? 'Reminders are on' : 'Turn on reminders'} onPress={() => void setReminders(true)} />
+          </View>
+        )}
 
         {banner && (
           <PressableScale testID="home-banner" onPress={() => openPaywall('home-banner')} style={styles.banner} accessibilityLabel={HOME_BANNER_TITLE}>
@@ -136,8 +202,8 @@ export default function Home() {
           </Notice>
         )}
 
-        {scanning ? (
-          <Animated.View entering={FadeInDown} style={[styles.card, { marginTop: 16 }]}>
+        {chrome.showScanOverlay && (
+          <Animated.View entering={FadeInDown} testID="scan-overlay" style={[styles.card, { marginTop: 16 }]}>
             <Text style={styles.cardTitle} accessibilityLiveRegion="polite">{phase}</Text>
             <View style={styles.bar} accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 100, now: pct }}>
               <View style={[styles.barFill, { width: `${Math.max(4, pct)}%` }]} />
@@ -146,14 +212,6 @@ export default function Home() {
             <Text style={styles.note}>You can leave Klenzer open. Scanning stays free, and nothing is deleted.</Text>
             <Button variant="ghost" label="Cancel scan" onPress={cancelScan} style={{ marginTop: 8 }} />
           </Animated.View>
-        ) : (
-          <Button
-            label={result ? 'Scan again' : 'Scan my library'}
-            icon={<Ionicons name="sparkles" size={20} color="#fff" />}
-            onPress={scan}
-            style={{ marginTop: 18 }}
-            accessibilityLabel={result ? 'Scan library again' : 'Scan my photo library'}
-          />
         )}
 
         {showPostScan && (
@@ -224,8 +282,35 @@ export default function Home() {
           </View>
         )}
       </ScrollView>
+      {chrome.showTabs && (
+        <View testID="home-tabs" style={[styles.tabs, { paddingBottom: Math.max(insets.bottom, 10) }]}>
+          {HOME_TABS.map((tab) => {
+            const active = tab.id === 'home' && !scanning;
+            return (
+              <PressableScale key={tab.id} testID={`home-tab-${tab.id}`} onPress={() => onTab(tab.id)} style={styles.tab} accessibilityLabel={tab.label}>
+                <Ionicons name={tabIcon(tab.id)} size={22} color={active ? colors.blue : colors.ink3} />
+                <Text style={[styles.tabLabel, active && { color: colors.blue }]}>{tab.label}</Text>
+              </PressableScale>
+            );
+          })}
+        </View>
+      )}
     </PastelScreen>
   );
+}
+
+function actionIcon(id: (typeof QUICK_ACTIONS)[number]['id']) {
+  if (id === 'clean') return 'sparkles-outline' as const;
+  if (id === 'scan') return 'search-outline' as const;
+  if (id === 'care') return 'heart-outline' as const;
+  return 'bag-handle-outline' as const;
+}
+
+function tabIcon(id: (typeof HOME_TABS)[number]['id']) {
+  if (id === 'home') return 'home' as const;
+  if (id === 'scan') return 'search' as const;
+  if (id === 'clean') return 'sparkles' as const;
+  return 'bag-handle' as const;
 }
 
 function Category(p: { onPress?: () => void; kind: string; icon: string; tone: string; soft: string; title: string; count: number; bytes: number; hint: string }) {
@@ -274,6 +359,25 @@ const styles = StyleSheet.create({
   gear: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center', ...shadow },
   card: { backgroundColor: colors.card, borderRadius: radius.lg, padding: 18, ...shadow },
   hero: { alignItems: 'center', gap: 4, paddingTop: 8, paddingBottom: 22 },
+  actions: { flexDirection: 'row', gap: 8, marginTop: 14 },
+  action: { flex: 1, alignItems: 'center', gap: 6, backgroundColor: colors.card, borderRadius: radius.md, paddingVertical: 12, paddingHorizontal: 4, ...shadow },
+  actionLabel: { fontFamily: fonts.bold, fontSize: 12, color: colors.ink },
+  care: { marginTop: 14, gap: 8 },
+  careTitle: { fontFamily: fonts.bold, fontSize: 16, color: colors.ink, textAlign: 'center' },
+  tabs: {
+    position: 'absolute',
+    left: 12,
+    right: 12,
+    bottom: 8,
+    flexDirection: 'row',
+    backgroundColor: colors.card,
+    borderRadius: radius.lg,
+    paddingTop: 8,
+    paddingHorizontal: 6,
+    ...shadow,
+  },
+  tab: { flex: 1, alignItems: 'center', gap: 2, paddingVertical: 4 },
+  tabLabel: { fontFamily: fonts.semi, fontSize: 11, color: colors.ink3 },
   hook: { fontFamily: fonts.display, fontSize: 26, lineHeight: 30, color: colors.ink, textAlign: 'center', letterSpacing: -0.4, marginTop: 4 },
   big: { fontFamily: fonts.bold, fontSize: 22, color: colors.ink, marginTop: 4 },
   sub: { fontFamily: fonts.medium, fontSize: 14, color: colors.ink3, textAlign: 'center' },

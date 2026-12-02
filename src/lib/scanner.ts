@@ -1,5 +1,6 @@
 import * as MediaLibrary from 'expo-media-library/legacy';
 import { File } from 'expo-file-system';
+import { shouldContinueLibraryPage } from './scan-session';
 
 export type Item = {
   id: string;
@@ -31,6 +32,7 @@ export type ScanResult = {
 export type Progress = { phase: 'reading' | 'measuring'; done: number; total: number };
 
 export const LARGE_VIDEO_BYTES = 100 * 1e6;
+
 const PAGE = 400;
 const MAX_ASSETS = 60000;
 const MAX_MEASURE = 4000;
@@ -88,18 +90,32 @@ export async function scanLibrary(
   let total = 0;
   let read = 0;
   for (;;) {
+    if (signal.cancelled) break;
     const page = await MediaLibrary.getAssetsAsync({
       first: PAGE,
       after,
       mediaType: ['photo', 'video'],
       sortBy: [[MediaLibrary.SortBy.creationTime, false]],
     });
+    if (signal.cancelled) break;
     total = page.totalCount;
     for (const a of page.assets) (a.mediaType === 'video' ? videos : photos).push(a);
     read += page.assets.length;
     onProgress({ phase: 'reading', done: read, total });
-    if (!page.hasNextPage || signal.cancelled || read >= MAX_ASSETS) break;
+    if (!shouldContinueLibraryPage(signal, page.hasNextPage, read, MAX_ASSETS)) break;
     after = page.endCursor;
+  }
+
+  if (signal.cancelled) {
+    return {
+      scannedAt: Date.now(),
+      photoCount: photos.length,
+      videoCount: videos.length,
+      duplicates: [],
+      screenshots: [],
+      largeVideos: [],
+      livePhotos: [],
+    };
   }
 
   // Candidates: same pixel dimensions + same capture time (to the millisecond).
