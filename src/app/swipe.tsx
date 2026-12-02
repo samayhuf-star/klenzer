@@ -1,7 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
+import * as MediaLibrary from 'expo-media-library/legacy';
 import { router } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Alert, PanResponder, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -11,38 +12,102 @@ import { PressableScale } from '../components/PressableScale';
 import { Sheep } from '../components/Sheep';
 import { formatBytes } from '../lib/format';
 import type { Item } from '../lib/scanner';
-import { SWIPE_CUES, SWIPE_EMPTY, swipeDeck, swipeEmptyState, type SwipePhoto } from '../lib/swipe-deck';
+import {
+  applySwipe,
+  collectLibraryPhotos,
+  emptySwipeProgress,
+  SWIPE_CUES,
+  SWIPE_EMPTY,
+  swipeScreenMode,
+  undoSwipe,
+  type SwipePhoto,
+  type SwipeProgress,
+} from '../lib/swipe-deck';
 import { useStore } from '../lib/store';
 import { colors, fonts, radius, shadow } from '../theme';
 
 export default function SwipeOrganize() {
-  const { result } = useStore();
-  return <SwipeBody key={result?.scannedAt ?? 'none'} />;
-}
-
-function SwipeBody() {
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
-  const { result, scanning, scan, cancelScan, startClean } = useStore();
-  const deck = useMemo(() => swipeDeck(result), [result]);
-  const [cursor, setCursor] = useState(0);
-  const [review, setReview] = useState<SwipePhoto[]>([]);
-  const remaining = Math.max(0, deck.length - cursor);
-  const finished = !!result && deck.length > 0 && remaining === 0 && !scanning;
-  const mode = finished ? 'done' : swipeEmptyState(!!result, remaining, scanning);
-  const current = deck[cursor];
+  const { access, requestAccess, openSettings, startClean } = useStore();
+  const [photos, setPhotos] = useState<SwipePhoto[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [denied, setDenied] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [progress, setProgress] = useState<SwipeProgress>(emptySwipeProgress);
+  const mode = swipeScreenMode({ denied, loading, count: photos.length });
+  const current = photos[progress.cursor];
+  const finished = mode === 'deck' && progress.cursor >= photos.length;
   const sheepSize = width < 380 ? 168 : 200;
+  const reviewPhotos = photos.filter((photo) => progress.reviewIds.includes(photo.id));
+
+  const load = useCallback(async (reset = false) => {
+    if (reset) {
+      setLoading(true);
+      setFailed(false);
+      setDenied(false);
+    }
+    let next = access;
+    if (next === 'unknown' || next === 'denied') next = await requestAccess();
+    if (next !== 'granted' && next !== 'limited') {
+      setDenied(true);
+      setPhotos([]);
+      setLoading(false);
+      return;
+    }
+    try {
+      const loaded = await collectLibraryPhotos({
+        getPage: async (after) => {
+          const page = await MediaLibrary.getAssetsAsync({
+            first: 30,
+            after,
+            mediaType: 'photo',
+            sortBy: [[MediaLibrary.SortBy.creationTime, false]],
+          });
+          return {
+            assets: page.assets.map((asset) => ({ id: asset.id, uri: asset.uri, filename: asset.filename })),
+            hasNextPage: page.hasNextPage,
+            endCursor: page.endCursor,
+          };
+        },
+        localUri: async (id) => {
+          try {
+            const info = await Promise.race([
+              MediaLibrary.getAssetInfoAsync(id, { shouldDownloadFromNetwork: false }),
+              new Promise<null>((resolve) => setTimeout(() => resolve(null), 2500)),
+            ]);
+            return info?.localUri ?? null;
+          } catch {
+            return null;
+          }
+        },
+      });
+      setPhotos(loaded);
+      setProgress(emptySwipeProgress());
+    } catch {
+      setFailed(true);
+      setPhotos([]);
+    } finally {
+      setLoading(false);
+    }
+  }, [access, requestAccess]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => void load(), 0);
+    return () => clearTimeout(timer);
+  }, [load]);
 
   const decide = (direction: 'left' | 'right') => {
     if (!current) return;
-    if (direction === 'left') setReview((items) => [...items, current]);
-    setCursor((n) => n + 1);
+    setProgress((state) => applySwipe(state, current.id, direction));
   };
 
+  const undo = () => setProgress((state) => undoSwipe(state));
+
   const confirmReview = () => {
-    if (!review.length) return;
+    if (!reviewPhotos.length) return;
     Alert.alert(
-      `Review ${review.length} ${review.length === 1 ? 'photo' : 'photos'}?`,
+      `Review ${reviewPhotos.length} ${reviewPhotos.length === 1 ? 'photo' : 'photos'}?`,
       'Nothing is deleted until you confirm, and your phone asks again before they go.',
       [
         { text: 'Not now', style: 'cancel' },
@@ -50,12 +115,8 @@ function SwipeBody() {
           text: 'Delete these',
           style: 'destructive',
           onPress: () => {
-            const kinds = ['duplicates', 'screenshots', 'live'] as const;
-            const plan = kinds
-              .map((kind) => ({ kind, items: review.filter((item) => item.kind === kind) as unknown as Item[] }))
-              .filter((row) => row.items.length);
-            startClean(plan);
-            setReview([]);
+            startClean([{ kind: 'screenshots', items: reviewPhotos as unknown as Item[] }]);
+            setProgress((state) => ({ ...state, reviewIds: [] }));
           },
         },
       ],
@@ -72,41 +133,56 @@ function SwipeBody() {
         <View style={{ width: 44 }} />
       </View>
 
-      {mode === 'done' ? (
+      {finished ? (
         <View style={[styles.emptyWrap, { paddingBottom: insets.bottom + 24 }]}>
           <View style={styles.halo}>
             <Sheep mood="celebrating" size={sheepSize} />
           </View>
           <Text style={styles.headline}>All sorted for now</Text>
           <Text style={styles.body}>
-            {review.length
-              ? `${review.length} ${review.length === 1 ? 'photo is' : 'photos are'} set aside. They stay until you confirm a delete.`
+            {reviewPhotos.length
+              ? `${reviewPhotos.length} ${reviewPhotos.length === 1 ? 'photo is' : 'photos are'} set aside. They stay until you confirm a delete.`
               : 'Everything you saw was kept. Nothing was deleted.'}
           </Text>
-          {review.length > 0 && <Button variant="danger" label={`Review ${review.length} to delete`} onPress={confirmReview} />}
+          {progress.steps.length > 0 && <Button variant="ghost" label="Undo last swipe" onPress={undo} />}
+          {reviewPhotos.length > 0 && <Button variant="danger" label={`Review ${reviewPhotos.length} to delete`} onPress={confirmReview} />}
         </View>
       ) : mode !== 'deck' ? (
         <View style={[styles.emptyWrap, { paddingBottom: insets.bottom + 24 }]}>
           <View style={styles.halo}>
-            <Sheep mood={mode === 'scanning' ? 'scanning' : 'happy'} size={sheepSize} />
+            <Sheep mood={mode === 'loading' ? 'scanning' : 'happy'} size={sheepSize} />
           </View>
-          <Text style={styles.headline}>{mode === 'scanning' ? 'Looking through your library' : SWIPE_EMPTY.title}</Text>
-          <Text style={styles.body}>{mode === 'scanning' ? 'Scanning stays free. Nothing is deleted while this runs.' : SWIPE_EMPTY.body}</Text>
-          <View style={styles.cues}>
-            {SWIPE_CUES.map((cue) => (
-              <View key={cue.id} style={styles.cue}>
-                <Text style={styles.cueText}>{cue.label}</Text>
-              </View>
-            ))}
-          </View>
+          <Text style={styles.headline}>
+            {denied ? 'Photo access is off' : failed ? 'Photos did not open' : mode === 'loading' ? 'Opening your photos' : SWIPE_EMPTY.title}
+          </Text>
+          <Text style={styles.body}>
+            {denied
+              ? 'Swipe needs to read photos on this device. Nothing is uploaded, and nothing is deleted until you confirm.'
+              : failed
+                ? 'The photo library did not answer. You can try again. Nothing was deleted.'
+                : mode === 'loading'
+                  ? 'Pulling the newest photos on this device. This does not delete anything.'
+                  : SWIPE_EMPTY.body}
+          </Text>
+          {mode !== 'loading' && (
+            <View style={styles.cues}>
+              {SWIPE_CUES.map((cue) => (
+                <View key={cue.id} style={styles.cue}>
+                  <Text style={styles.cueText}>{cue.label}</Text>
+                </View>
+              ))}
+            </View>
+          )}
           <Button
-            label={mode === 'scanning' ? 'Cancel scan' : SWIPE_EMPTY.cta}
-            onPress={mode === 'scanning' ? cancelScan : () => void scan()}
+            label={denied ? 'Allow photo access' : failed || mode === 'empty' ? SWIPE_EMPTY.cta : 'One moment'}
+            onPress={denied ? openSettings : () => void load(true)}
+            busy={mode === 'loading'}
+            disabled={mode === 'loading'}
           />
         </View>
       ) : (
         <View style={[styles.deckWrap, { paddingBottom: insets.bottom + 16 }]}>
-          <Text style={styles.count}>{deck.length - cursor} left · {review.length} set aside</Text>
+          <Text style={styles.count}>{photos.length - progress.cursor} left · {progress.reviewIds.length} set aside</Text>
           {current && <SwipeCard key={current.id} photo={current} width={Math.min(width - 48, 420)} onSwipe={decide} />}
           <View style={styles.actions}>
             <PressableScale onPress={() => decide('left')} style={[styles.action, styles.review]} accessibilityLabel="Swipe left to review">
@@ -118,10 +194,10 @@ function SwipeBody() {
               <Ionicons name="arrow-forward" size={18} color={colors.mintDeep} />
             </PressableScale>
           </View>
-          {review.length > 0 && <Button variant="danger" label={`Review ${review.length} to delete`} onPress={confirmReview} />}
+          {progress.steps.length > 0 && <Button variant="ghost" label="Undo" onPress={undo} />}
+          {reviewPhotos.length > 0 && <Button variant="danger" label={`Review ${reviewPhotos.length} to delete`} onPress={confirmReview} />}
         </View>
       )}
-
     </PastelScreen>
   );
 }
@@ -133,7 +209,6 @@ function SwipeCard({ photo, width, onSwipe }: { photo: SwipePhoto; width: number
       PanResponder.create({
         onMoveShouldSetPanResponder: (_, gesture) => Math.abs(gesture.dx) > 8,
         onPanResponderMove: (_, gesture) => {
-          // Reanimated shared values move by assignment.
           // eslint-disable-next-line react-hooks/immutability
           x.value = gesture.dx;
         },
@@ -149,12 +224,20 @@ function SwipeCard({ photo, width, onSwipe }: { photo: SwipePhoto; width: number
   const motion = useAnimatedStyle(() => ({
     transform: [{ translateX: x.value }, { rotate: `${x.value / 18}deg` }],
   }));
+  const reviewStamp = useAnimatedStyle(() => ({ opacity: x.value < -24 ? Math.min(1, -x.value / 120) : 0 }));
+  const keepStamp = useAnimatedStyle(() => ({ opacity: x.value > 24 ? Math.min(1, x.value / 120) : 0 }));
   return (
     <Animated.View style={[styles.card, { width, height: width * 1.05 }, motion]} {...pan.panHandlers}>
       <Image source={{ uri: photo.uri }} style={styles.photo} contentFit="cover" />
+      <Animated.View style={[styles.stamp, styles.stampLeft, reviewStamp]}>
+        <Text style={styles.stampText}>Review</Text>
+      </Animated.View>
+      <Animated.View style={[styles.stamp, styles.stampRight, keepStamp]}>
+        <Text style={[styles.stampText, { color: colors.mintDeep }]}>Keep</Text>
+      </Animated.View>
       <View style={styles.caption}>
         <Text style={styles.filename} numberOfLines={1}>{photo.filename}</Text>
-        <Text style={styles.meta}>{photo.size ? formatBytes(photo.size) : photo.kind}</Text>
+        <Text style={styles.meta}>{photo.size ? formatBytes(photo.size) : 'On this device'}</Text>
       </View>
     </Animated.View>
   );
@@ -192,4 +275,8 @@ const styles = StyleSheet.create({
   review: { backgroundColor: colors.blueSoft },
   keep: { backgroundColor: colors.mintSoft },
   actionText: { fontFamily: fonts.bold, fontSize: 16, color: colors.blue },
+  stamp: { position: 'absolute', top: 18, borderWidth: 3, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 4, backgroundColor: 'rgba(255,251,255,0.9)' },
+  stampLeft: { left: 16, borderColor: colors.blue },
+  stampRight: { right: 16, borderColor: colors.mintDeep },
+  stampText: { fontFamily: fonts.bold, fontSize: 16, color: colors.blue },
 });
