@@ -3,16 +3,17 @@
  *
  * Free: scanning and reviewing.
  * Free allowance: 10 cleanups a day (deletes and Klenzer's own cache clear).
+ * Merging duplicate contacts and adding to the Secret Album draw from the same allowance.
  * Pro: unlimited cleanups, plus Convert Live Photo to still (no free allowance).
  */
 
 /** Free cleanups per local day. Pro ignores this. */
 export const FREE_DAILY_ACTIONS = 10;
 
-export type ProFeature = 'delete' | 'convert';
+export type ProFeature = 'delete' | 'merge' | 'vault' | 'convert';
 
 /** Features that draw from the free daily allowance. Convert stays Pro only. */
-export const ALLOWANCE_FEATURES: readonly ProFeature[] = ['delete'];
+export const ALLOWANCE_FEATURES: readonly ProFeature[] = ['delete', 'merge', 'vault'];
 
 export type Allowance = { day: string; used: number };
 
@@ -98,13 +99,18 @@ export function remainingLine(remaining: number): string {
   return `${plural(remaining, 'free cleanup', 'free cleanups')} left today`;
 }
 
+/** What a gated batch does, for the cross-limit copy. */
+export type GateVerb = 'clean' | 'merge' | 'add';
+
+const PRO_VERB: Record<GateVerb, string> = { clean: 'cleans', merge: 'merges', add: 'adds' };
+
 /** Copy for a batch that crosses the limit. */
-export function crossLimitMessage(remaining: number, total: number): string {
+export function crossLimitMessage(remaining: number, total: number, verb: GateVerb = 'clean'): string {
   const lead =
     remaining > 0
       ? `You have ${plural(remaining, 'free cleanup', 'free cleanups')} left today.`
       : `You have used today's ${FREE_DAILY_ACTIONS} free cleanups.`;
-  return `${lead} Pro cleans all ${total.toLocaleString('en-US')}.`;
+  return `${lead} Pro ${PRO_VERB[verb]} all ${total.toLocaleString('en-US')}.`;
 }
 
 /** Take the first n items across groups, keeping group order. Groups that end up empty are dropped unless keepEmpty says so. */
