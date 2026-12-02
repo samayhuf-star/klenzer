@@ -5,7 +5,7 @@
 //
 // This script, run inside an EAS Workflow job (EXPO_TOKEN is provided there):
 //   1. lists the iOS credentials of both bundle ids (no secrets printed)
-//   2. makes both targets use the same, newest distribution certificate
+//   2. makes both targets use the same distribution certificate (the app's)
 //   3. links the account's App Store Connect API key for this Apple team to
 //      both bundle ids if none is linked, so a non-interactive build can talk
 //      to Apple
@@ -59,13 +59,16 @@ const creds = BUNDLES.map((b) => {
   return { bundle: b, c, bc };
 });
 
-// 1. one distribution certificate for both targets: the newest valid one
+// 1. one distribution certificate for both targets: the app target's own
+// certificate (known to the Apple portal and used by every good build), unless
+// it has expired; otherwise any valid one that the Apple portal knows.
 const now = Date.now();
-const certs = creds.map((x) => x.bc.distributionCertificate).filter(Boolean)
-  .filter((d) => new Date(d.validityNotAfter).getTime() > now)
-  .sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt));
-if (!certs.length) throw new Error('No valid distribution certificate stored');
-const cert = certs[0];
+const valid = (d) => d && new Date(d.validityNotAfter).getTime() > now;
+const mainCert = creds[0].bc.distributionCertificate;
+const cert = valid(mainCert) && mainCert.developerPortalIdentifier
+  ? mainCert
+  : creds.map((x) => x.bc.distributionCertificate).find((d) => valid(d) && d.developerPortalIdentifier);
+if (!cert) throw new Error('No valid distribution certificate known to the Apple portal');
 console.log(`\nUsing distribution cert ${cert.serialNumber} (portal ${cert.developerPortalIdentifier}) for both targets`);
 
 // 2. App Store Connect API key for this team
@@ -77,11 +80,15 @@ const teamKeys = acct.appStoreConnectApiKeysPaginated.edges.map((e) => e.node)
   .sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt));
 console.log(`Team API keys on the account: ${teamKeys.map((k) => `${k.keyIdentifier} (${k.name ?? 'no name'})`).join(', ') || 'none'}`);
 
+// Prefer the key already linked to the app target.
+const mainKeyId = creds[0].c.appStoreConnectApiKeyForSubmissions?.id;
+const linkKey = teamKeys.find((k) => k.id === mainKeyId) ?? teamKeys[0];
+
 const plan = [];
 for (const x of creds) {
   if (!x.c.appStoreConnectApiKeyForSubmissions?.issuerIdentifier) {
     if (!teamKeys.length) throw new Error('No team App Store Connect API key on the account; a build cannot reach Apple');
-    plan.push([`link API key ${teamKeys[0].keyIdentifier} to ${x.bundle}`, () => gql(`mutation($id: ID!, $k: ID!) { iosAppCredentials { setAppStoreConnectApiKeyForSubmissions(id: $id, ascApiKeyId: $k) { id } } }`, { id: x.c.id, k: teamKeys[0].id })]);
+    plan.push([`link API key ${linkKey.keyIdentifier} to ${x.bundle}`, () => gql(`mutation($id: ID!, $k: ID!) { iosAppCredentials { setAppStoreConnectApiKeyForSubmissions(id: $id, ascApiKeyId: $k) { id } } }`, { id: x.c.id, k: linkKey.id })]);
   }
   if (x.bc.distributionCertificate?.id !== cert.id) {
     plan.push([`set ${x.bundle} distribution cert to ${cert.serialNumber}`, () => gql(`mutation($id: ID!, $d: ID!) { iosAppBuildCredentials { setDistributionCertificate(id: $id, distributionCertificateId: $d) { id } } }`, { id: x.bc.id, d: cert.id })]);
