@@ -8,3 +8,9 @@ export const APP_SHORT_NAME = 'Klenzer';
 
 /** RevenueCat entitlement that unlocks Pro (unlimited cleanups and Live Photo convert). */
 export const RC_ENTITLEMENT = 'klenzer_pro';
+
+/**
+ * Public OneSignal App ID (not a secret). Used when `EXPO_PUBLIC_ONESIGNAL_APP_ID`
+ * and `extra.oneSignalAppId` are both unset, so local startup still initializes.
+ */
+export const ONESIGNAL_APP_ID = '6849a926-8ea6-4413-8531-b6fab30ce812';
