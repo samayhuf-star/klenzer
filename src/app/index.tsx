@@ -69,7 +69,8 @@ export default function Home() {
     dismissed: dismissedBubbles,
   });
   const banner = showStorageBanner(ratio, isPro);
-  const sheepSize = Math.min(200, Math.max(132, width * 0.46));
+  const sheepSize = width < 380 ? 170 : 200;
+  const usedPct = disk.total ? Math.round(ratio * 100) : 0;
   const denied = access === 'denied';
   const pct = progress && progress.total ? Math.round((progress.done / progress.total) * 100) : 0;
   const phase = progress?.phase === 'measuring' ? 'Measuring file sizes' : 'Reading your library';
@@ -137,14 +138,30 @@ export default function Home() {
           </PressableScale>
         </View>
 
-        {chrome.showStorageCard && <Animated.View entering={FadeInDown.duration(500)} testID="home-storage" style={[styles.card, styles.hero]}>
-          <Sheep mood={mood} size={sheepSize} />
-          <Text style={styles.hook}>{mascotHook(mood)}</Text>
-          <CountUp value={disk.free} format={(n) => formatBytes(n)} style={styles.big} />
-          <Text style={styles.sub}>free of {formatBytes(disk.total, 0)} · {disk.total ? `${Math.round(ratio * 100)}% used` : 'checking storage'}</Text>
-          {!isPro && <Text style={styles.allowance}>{remainingLine(freeLeft)} · {FREE_DAILY_ACTIONS} a day</Text>}
-          {isPro && <Text style={styles.allowance}>Pro · unlimited cleanups</Text>}
-        </Animated.View>}
+        {chrome.showStorageCard && (
+          <Animated.View entering={FadeInDown.duration(500)} testID="home-storage" style={styles.heroStage}>
+            <View style={styles.halo}>
+              <Sheep mood={mood} size={sheepSize} />
+            </View>
+            <Text style={styles.hook}>{mascotHook(mood)}</Text>
+            <View style={styles.storageTrack} accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 100, now: usedPct }}>
+              <View style={[styles.storageFill, { width: `${usedPct}%` }]} />
+            </View>
+            <Text style={styles.storageLine}>
+              {formatBytes(disk.used)} used · {formatBytes(disk.free)} free{disk.total ? ` · ${usedPct}%` : ''}
+            </Text>
+            {!isPro && <Text style={styles.allowance}>{remainingLine(freeLeft)} · {FREE_DAILY_ACTIONS} a day</Text>}
+            {isPro && <Text style={styles.allowance}>Pro · unlimited cleanups</Text>}
+          </Animated.View>
+        )}
+
+        <Button
+          label={scanning ? 'Cancel scan' : result ? 'Scan again' : 'Scan my library'}
+          icon={<Ionicons name={scanning ? 'close' : 'sparkles'} size={20} color="#fff" />}
+          onPress={scanning ? cancelScan : () => void scan()}
+          style={{ marginTop: 16 }}
+          accessibilityLabel={scanning ? 'Cancel scan' : 'Scan my photo library'}
+        />
 
         {chrome.showQuickActions && (
           <View style={styles.actions} testID="home-actions">
@@ -224,9 +241,20 @@ export default function Home() {
           </View>
         )}
 
+        <View style={{ marginTop: 22, gap: 12 }}>
+          <Text style={styles.section}>Tools</Text>
+          <PressableScale onPress={() => router.push('/swipe')} accessibilityLabel="Swipe to organize" style={[styles.card, styles.cat]}>
+            <View style={[styles.catIcon, { backgroundColor: colors.violetSoft }]}>
+              <Ionicons name="albums-outline" size={24} color={colors.violet} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.catTitle}>Swipe to organize</Text>
+              <Text style={styles.catHint}>Flick through photos. Nothing is deleted until you confirm.</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={colors.ink3} />
+          </PressableScale>
         {result && !scanning && (
-          <Animated.View entering={FadeInDown.delay(80)} style={{ marginTop: 22, gap: 12 }}>
-            <Text style={styles.section}>What we found</Text>
+          <Animated.View entering={FadeInDown.delay(80)} style={{ gap: 12 }}>
             <Category kind="duplicates" icon="copy" tone={colors.blue} soft={colors.blueSoft} title="Duplicates and near-identical" count={dupExtraCount(result.duplicates)} bytes={dupReclaimable(result.duplicates)} hint="Photos taken at the same moment, same size" />
             <Category kind="screenshots" icon="phone-portrait" tone={colors.violet} soft={colors.violetSoft} title="Screenshots" count={result.screenshots.length} bytes={sum(result.screenshots)} hint="Review and clear the ones you do not need" />
             <Category kind="videos" icon="videocam" tone={colors.amber} soft={colors.amberSoft} title="Large videos" count={result.largeVideos.length} bytes={sum(result.largeVideos)} hint="Videos over 100 MB, biggest first" />
@@ -271,6 +299,7 @@ export default function Home() {
             </Text>
           </Animated.View>
         )}
+        </View>
 
         {(lifetimeFreed > 0 || lifetimeItems > 0) && (
           <View style={styles.lifetime}>
@@ -358,7 +387,18 @@ const styles = StyleSheet.create({
   brandText: { fontFamily: fonts.display, fontSize: 28, color: colors.ink, letterSpacing: -0.6 },
   gear: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center', ...shadow },
   card: { backgroundColor: colors.card, borderRadius: radius.lg, padding: 18, ...shadow },
-  hero: { alignItems: 'center', gap: 4, paddingTop: 8, paddingBottom: 22 },
+  heroStage: { alignItems: 'center', gap: 8, paddingTop: 8, paddingBottom: 8 },
+  halo: {
+    width: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 28,
+    paddingVertical: 8,
+    backgroundColor: 'rgba(255,251,255,0.55)',
+  },
+  storageTrack: { width: '100%', maxWidth: 280, height: 12, borderRadius: 8, backgroundColor: colors.line, overflow: 'hidden', marginTop: 6 },
+  storageFill: { height: '100%', borderRadius: 8, backgroundColor: colors.blue },
+  storageLine: { fontFamily: fonts.semi, fontSize: 14, color: colors.ink2, textAlign: 'center' },
   actions: { flexDirection: 'row', gap: 8, marginTop: 14 },
   action: { flex: 1, alignItems: 'center', gap: 6, backgroundColor: colors.card, borderRadius: radius.md, paddingVertical: 12, paddingHorizontal: 4, ...shadow },
   actionLabel: { fontFamily: fonts.bold, fontSize: 12, color: colors.ink },

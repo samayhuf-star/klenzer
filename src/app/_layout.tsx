@@ -44,6 +44,7 @@ function Shell() {
             <Stack.Screen name="review/[kind]" />
             <Stack.Screen name="cleaning" options={{ animation: 'fade', gestureEnabled: false }} />
             <Stack.Screen name="done" options={{ animation: 'fade', gestureEnabled: false }} />
+            <Stack.Screen name="swipe" />
             <Stack.Screen name="settings" />
             <Stack.Screen name="privacy" />
             <Stack.Screen name="paywall" options={{ animation: 'fade', gestureEnabled: false }} />

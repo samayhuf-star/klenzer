@@ -26,7 +26,7 @@ describe('mascot storage states', () => {
 
   it('feels heavy when the daily limit is reached, even with free space', () => {
     expect(mascotMood(0.1, true)).toBe('heavy');
-    expect(mascotHook('light')).toBe('Feeling light!');
+    expect(mascotHook('light')).toBe('Feeling light & cozy!');
     expect(mascotHook('heavy')).toBe('Your buddy is feeling heavy');
     expect(mascotHook('calm')).toBe('Cozy and calm');
   });
