@@ -3,7 +3,7 @@ import * as Haptics from 'expo-haptics';
 import { router, useLocalSearchParams } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Platform, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Alert, BackHandler, Platform, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button } from '../components/Button';
 import { PastelScreen } from '../components/PastelScreen';
@@ -11,7 +11,7 @@ import { PressableScale } from '../components/PressableScale';
 import { Sheep } from '../components/Sheep';
 import { PRIVACY_URL, TERMS_URL } from '../lib/config';
 import { formatBytes } from '../lib/format';
-import { MAYBE_LATER, paywallCopy, plansForPaywall, purchaseCta, TRIAL_CTA, displayPrice, planTitle } from '../lib/paywall';
+import { MAYBE_LATER, paywallCanDismiss, paywallCopy, plansForPaywall, purchaseCta, TRIAL_CTA, displayPrice, planTitle } from '../lib/paywall';
 import { buy, loadPlans, PLANS_UNAVAILABLE_MESSAGE, restore, type PlansLoad } from '../lib/purchases';
 import { reclaimableBytes } from '../lib/reclaim';
 import { useStore } from '../lib/store';
@@ -54,10 +54,18 @@ export default function Paywall() {
   const chosen = plans.find((p) => p.id === sel) ?? plans[0];
   const loading = offers === null;
   const cta = purchaseCta(chosen ?? null);
+  const canDismiss = paywallCanDismiss(placement);
+
+  useEffect(() => {
+    if (canDismiss) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => true);
+    return () => sub.remove();
+  }, [canDismiss]);
 
   const leave = () => {
+    if (!canDismiss) return;
     clearPaywallPending();
-    if (placement === 'onboarding' || !router.canGoBack()) router.replace('/');
+    if (!router.canGoBack()) router.replace('/');
     else router.back();
   };
 
@@ -101,9 +109,13 @@ export default function Paywall() {
         <View style={styles.top}>
           <View style={{ width: 44 }} />
           <Text style={styles.kicker}>Klenzer Pro</Text>
-          <PressableScale onPress={leave} accessibilityLabel="Close" style={styles.close}>
-            <Ionicons name="close" size={22} color={colors.ink} />
-          </PressableScale>
+          {canDismiss ? (
+            <PressableScale onPress={leave} accessibilityLabel="Close" style={styles.close}>
+              <Ionicons name="close" size={22} color={colors.ink} />
+            </PressableScale>
+          ) : (
+            <View style={{ width: 44 }} />
+          )}
         </View>
         <View style={{ alignItems: 'center', marginTop: compact ? 0 : 6 }}>
           <Sheep mood={copy.mood} size={sheepSize} />
@@ -155,7 +167,7 @@ export default function Paywall() {
       </ScrollView>
       <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 12) }]}>
         <Button testID="paywall-cta" label={loading ? 'Loading prices' : plans.length ? cta : TRIAL_CTA} busy={busy} disabled={loading || !chosen} onPress={purchase} />
-        <Button testID="paywall-later" variant="ghost" label={MAYBE_LATER} onPress={leave} />
+        {canDismiss && <Button testID="paywall-later" variant="ghost" label={MAYBE_LATER} onPress={leave} />}
         <PressableScale onPress={doRestore} haptic={false} accessibilityLabel="Restore Purchases" style={styles.restore}>
           <Text style={styles.restoreText}>Restore Purchases</Text>
         </PressableScale>

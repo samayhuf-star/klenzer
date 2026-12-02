@@ -141,7 +141,7 @@ export default function Home() {
         {chrome.showStorageCard && (
           <Animated.View entering={FadeInDown.duration(500)} testID="home-storage" style={styles.heroStage}>
             <View style={styles.halo}>
-              <Sheep mood={mood} size={sheepSize} />
+              <Sheep mood={scanning ? 'scanning' : mood} size={scanning ? Math.min(sheepSize, 156) : sheepSize} shedding={scanning} />
             </View>
             <Text style={styles.hook}>{mascotHook(mood)}</Text>
             <View style={styles.storageTrack} accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 100, now: usedPct }}>
@@ -155,13 +155,26 @@ export default function Home() {
           </Animated.View>
         )}
 
-        <Button
-          label={scanning ? 'Cancel scan' : result ? 'Scan again' : 'Scan my library'}
+        {chrome.showScanOverlay && (
+          <Animated.View entering={FadeInDown} testID="scan-overlay" style={[styles.card, styles.scanCard]}>
+            <Text style={styles.scanPct}>{pct}%</Text>
+            <Text style={styles.cardTitle} accessibilityLiveRegion="polite">{phase}…</Text>
+            <View style={styles.bar} accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 100, now: pct }}>
+              <View style={[styles.barFill, { width: `${Math.max(4, pct)}%` }]} />
+            </View>
+            <Text style={styles.sub}>{progress?.done.toLocaleString()} of {progress?.total.toLocaleString()} items</Text>
+            <Text style={styles.note}>Scanning stays free. Nothing is deleted.</Text>
+            <Button variant="ghost" label="Cancel scan" onPress={cancelScan} style={{ marginTop: 4 }} />
+          </Animated.View>
+        )}
+
+        {!scanning && <Button
+          label={result ? 'Scan again' : 'Scan my library'}
           icon={<Ionicons name={scanning ? 'close' : 'sparkles'} size={20} color="#fff" />}
-          onPress={scanning ? cancelScan : () => void scan()}
+          onPress={() => void scan()}
           style={{ marginTop: 16 }}
-          accessibilityLabel={scanning ? 'Cancel scan' : 'Scan my photo library'}
-        />
+          accessibilityLabel="Scan my photo library"
+        />}
 
         {chrome.showQuickActions && (
           <View style={styles.actions} testID="home-actions">
@@ -179,7 +192,7 @@ export default function Home() {
           </View>
         )}
 
-        {careOpen && (
+        {careOpen && !scanning && (
           <View style={[styles.card, styles.care]}>
             <Text style={styles.careTitle}>{CARE_TITLE}</Text>
             <Text style={styles.note}>{CARE_BODY}</Text>
@@ -217,18 +230,6 @@ export default function Home() {
             <Button variant="light" label="Open Recently Deleted" onPress={openPhotos} />
             <Button variant="ghost" label="I emptied it" onPress={dismissPending} />
           </Notice>
-        )}
-
-        {chrome.showScanOverlay && (
-          <Animated.View entering={FadeInDown} testID="scan-overlay" style={[styles.card, { marginTop: 16 }]}>
-            <Text style={styles.cardTitle} accessibilityLiveRegion="polite">{phase}</Text>
-            <View style={styles.bar} accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 100, now: pct }}>
-              <View style={[styles.barFill, { width: `${Math.max(4, pct)}%` }]} />
-            </View>
-            <Text style={styles.sub}>{pct}% · {progress?.done.toLocaleString()} of {progress?.total.toLocaleString()} items</Text>
-            <Text style={styles.note}>You can leave Klenzer open. Scanning stays free, and nothing is deleted.</Text>
-            <Button variant="ghost" label="Cancel scan" onPress={cancelScan} style={{ marginTop: 8 }} />
-          </Animated.View>
         )}
 
         {showPostScan && (
@@ -399,6 +400,8 @@ const styles = StyleSheet.create({
   storageTrack: { width: '100%', maxWidth: 280, height: 12, borderRadius: 8, backgroundColor: colors.line, overflow: 'hidden', marginTop: 6 },
   storageFill: { height: '100%', borderRadius: 8, backgroundColor: colors.blue },
   storageLine: { fontFamily: fonts.semi, fontSize: 14, color: colors.ink2, textAlign: 'center' },
+  scanCard: { marginTop: 12, alignItems: 'center', gap: 6 },
+  scanPct: { fontFamily: fonts.display, fontSize: 40, lineHeight: 44, color: colors.ink },
   actions: { flexDirection: 'row', gap: 8, marginTop: 14 },
   action: { flex: 1, alignItems: 'center', gap: 6, backgroundColor: colors.card, borderRadius: radius.md, paddingVertical: 12, paddingHorizontal: 4, ...shadow },
   actionLabel: { fontFamily: fonts.bold, fontSize: 12, color: colors.ink },

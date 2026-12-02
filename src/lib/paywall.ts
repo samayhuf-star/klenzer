@@ -10,6 +10,11 @@ export const HOME_BANNER_TITLE = 'Unlock Pro to lighten the load';
 export const DAILY_LIMIT_TITLE = 'Your storage buddy needs a break';
 export const GO_UNLIMITED = 'Go Unlimited';
 
+/** Post-onboarding is the only placement that cannot be skipped. */
+export function paywallCanDismiss(placement: string): boolean {
+  return placement !== 'onboarding';
+}
+
 export const PAYWALL_PLACEMENTS = [
   { id: 'onboarding', kind: 'hard', cta: TRIAL_CTA, secondary: MAYBE_LATER },
   { id: 'daily-limit', kind: 'hard', cta: TRIAL_CTA, headline: DAILY_LIMIT_TITLE },
