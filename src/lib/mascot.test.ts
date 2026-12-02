@@ -96,7 +96,9 @@ describe('paywall placements and product ids', () => {
       'settings',
     ]);
     expect(PAYWALL_PLACEMENTS.find((p) => p.id === 'onboarding')).toMatchObject({ cta: TRIAL_CTA, secondary: MAYBE_LATER });
-    expect(paywallCanDismiss('onboarding')).toBe(false);
+    expect(paywallCanDismiss('onboarding', 0)).toBe(false);
+    expect(paywallCanDismiss('onboarding', 2999)).toBe(false);
+    expect(paywallCanDismiss('onboarding', 3000)).toBe(true);
     expect(paywallCanDismiss('daily-limit')).toBe(true);
     expect(paywallCanDismiss('settings')).toBe(true);
     expect(DAILY_LIMIT_TITLE).toBe('Your storage buddy needs a break');

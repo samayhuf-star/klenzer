@@ -11,7 +11,7 @@ import { PressableScale } from '../components/PressableScale';
 import { Sheep } from '../components/Sheep';
 import { PRIVACY_URL, TERMS_URL } from '../lib/config';
 import { formatBytes } from '../lib/format';
-import { MAYBE_LATER, paywallCanDismiss, paywallCopy, plansForPaywall, purchaseCta, TRIAL_CTA, displayPrice, planTitle } from '../lib/paywall';
+import { MAYBE_LATER, ONBOARDING_CLOSE_DELAY_MS, paywallCanDismiss, paywallShowsMaybeLater, paywallCopy, plansForPaywall, purchaseCta, TRIAL_CTA, displayPrice, planTitle } from '../lib/paywall';
 import { buy, loadPlans, PLANS_UNAVAILABLE_MESSAGE, restore, type PlansLoad } from '../lib/purchases';
 import { reclaimableBytes } from '../lib/reclaim';
 import { useStore } from '../lib/store';
@@ -54,7 +54,14 @@ export default function Paywall() {
   const chosen = plans.find((p) => p.id === sel) ?? plans[0];
   const loading = offers === null;
   const cta = purchaseCta(chosen ?? null);
-  const canDismiss = paywallCanDismiss(placement);
+  const [shownAt] = useState(() => Date.now());
+  const [elapsed, setElapsed] = useState(0);
+  useEffect(() => {
+    if (paywallCanDismiss(placement)) return;
+    const t = setTimeout(() => setElapsed(Date.now() - shownAt), ONBOARDING_CLOSE_DELAY_MS);
+    return () => clearTimeout(t);
+  }, [placement, shownAt]);
+  const canDismiss = paywallCanDismiss(placement, elapsed);
 
   useEffect(() => {
     if (canDismiss) return;
@@ -65,7 +72,7 @@ export default function Paywall() {
   const leave = () => {
     if (!canDismiss) return;
     clearPaywallPending();
-    if (!router.canGoBack()) router.replace('/');
+    if (placement === 'onboarding' || !router.canGoBack()) router.replace('/');
     else router.back();
   };
 
@@ -167,7 +174,7 @@ export default function Paywall() {
       </ScrollView>
       <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 12) }]}>
         <Button testID="paywall-cta" label={loading ? 'Loading prices' : plans.length ? cta : TRIAL_CTA} busy={busy} disabled={loading || !chosen} onPress={purchase} />
-        {canDismiss && <Button testID="paywall-later" variant="ghost" label={MAYBE_LATER} onPress={leave} />}
+        {canDismiss && paywallShowsMaybeLater(placement) && <Button testID="paywall-later" variant="ghost" label={MAYBE_LATER} onPress={leave} />}
         <PressableScale onPress={doRestore} haptic={false} accessibilityLabel="Restore Purchases" style={styles.restore}>
           <Text style={styles.restoreText}>Restore Purchases</Text>
         </PressableScale>

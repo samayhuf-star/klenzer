@@ -1,0 +1,15 @@
+name: Fix iOS signing (Klenzer)
+
+on:
+  workflow_dispatch: {}
+
+jobs:
+  fix_signing:
+    name: Align certificate and clear stale profiles
+    runs_on: linux-medium
+    steps:
+      - uses: eas/checkout
+      - name: Repair iOS credentials
+        env:
+          APPLY: '1'
+        run: node scripts/fix-ios-signing.mjs
