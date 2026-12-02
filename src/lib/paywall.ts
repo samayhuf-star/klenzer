@@ -10,8 +10,21 @@ export const HOME_BANNER_TITLE = 'Unlock Pro to lighten the load';
 export const DAILY_LIMIT_TITLE = 'Your storage buddy needs a break';
 export const GO_UNLIMITED = 'Go Unlimited';
 
-/** Post-onboarding is the only placement that cannot be skipped. */
-export function paywallCanDismiss(placement: string): boolean {
+/** Seconds before the small close button shows on the post-onboarding paywall. */
+export const ONBOARDING_CLOSE_DELAY_MS = 3000;
+
+/**
+ * Every placement can be closed. The post-onboarding paywall shows only a small
+ * close button, and only after ONBOARDING_CLOSE_DELAY_MS; closing it leaves the
+ * app in the free plan (10 items a day).
+ */
+export function paywallCanDismiss(placement: string, elapsedMs = Infinity): boolean {
+  if (placement === 'onboarding') return elapsedMs >= ONBOARDING_CLOSE_DELAY_MS;
+  return true;
+}
+
+/** The "Maybe later" text button is left off the post-onboarding paywall. */
+export function paywallShowsMaybeLater(placement: string): boolean {
   return placement !== 'onboarding';
 }
 

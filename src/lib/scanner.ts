@@ -27,6 +27,8 @@ export type ScanResult = {
   screenshots: Item[];
   largeVideos: Item[];
   livePhotos: Item[];
+  /** Every photo, newest first, for Swipe to Organize. Sizes are 0 unless measured above. */
+  photos: Item[];
 };
 
 export type Progress = { phase: 'reading' | 'measuring'; done: number; total: number };
@@ -79,6 +81,14 @@ async function measureAll(items: Item[], onTick: () => void, signal: { cancelled
   await Promise.all(Array.from({ length: 8 }, worker));
 }
 
+/** Measures items whose size is still unknown (in place). Used by Swipe to Organize for the month on screen. */
+export async function measureMissing(items: Item[], limit = 400): Promise<number> {
+  const todo = items.filter((i) => !i.isVideo && i.size <= 0).slice(0, limit);
+  if (!todo.length) return 0;
+  await measureAll(todo, () => {}, { cancelled: false });
+  return todo.length;
+}
+
 export async function scanLibrary(
   onProgress: (p: Progress) => void,
   signal: { cancelled: boolean } = { cancelled: false },
@@ -111,6 +121,7 @@ export async function scanLibrary(
       scannedAt: Date.now(),
       photoCount: photos.length,
       videoCount: videos.length,
+      photos: [],
       duplicates: [],
       screenshots: [],
       largeVideos: [],
@@ -168,6 +179,7 @@ export async function scanLibrary(
     screenshots: screenshots.sort((a, b) => b.size - a.size),
     largeVideos: videoItems.filter((v) => v.size >= LARGE_VIDEO_BYTES).sort((a, b) => b.size - a.size),
     livePhotos: liveItems.sort((a, b) => b.size - a.size),
+    photos: photos.map((a) => dupItems.get(a.id) ?? toItem(a)).sort((a, b) => b.creationTime - a.creationTime),
   };
 }
 

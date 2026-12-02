@@ -8,8 +8,10 @@ import {
   consumeAllowance,
   crossLimitMessage,
   decideGate,
+  GateVerb,
   normalizeAllowance,
   parseAllowance,
+  ProFeature,
   remainingFree,
   shouldOpenDailyLimit,
   takeAcrossGroups,
@@ -62,6 +64,8 @@ type Ctx = {
   startConvert: (items: Item[], videoBytes?: number) => void;
   /** Continues a clean or convert that was waiting on a purchase. */
   completeUnlock: () => void;
+  /** Contact merges and Secret Album adds: same daily allowance and paywall as deletes. */
+  runGated: <T>(feature: ProFeature, items: T[], run: (items: T[]) => Promise<number>, verb?: GateVerb) => void;
   isPro: boolean;
   freeLeft: number;
   tempSize: number;
@@ -117,6 +121,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const isProRef = useRef(false);
   const afterUnlock = useRef<CleanPlan | null>(null);
   const afterUnlockConvert = useRef<{ items: Item[]; videoBytes: number } | null>(null);
+  const afterUnlockAction = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     isProRef.current = isPro;
@@ -519,6 +524,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const upgrade = (placement: 'daily-limit' | 'pro') => {
         afterUnlock.current = plan;
         afterUnlockConvert.current = null;
+        afterUnlockAction.current = null;
         router.push({ pathname: '/paywall', params: { placement } });
       };
       if (shouldOpenDailyLimit({ isPro: isProRef.current, remaining, count: total })) return upgrade('daily-limit');
@@ -529,6 +535,36 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       Alert.alert('Daily free limit', crossLimitMessage(d.freeNow, mediaCount || total), buttons);
     },
     [clean, spendFree],
+  );
+
+  const runGated = useCallback(
+    <T,>(feature: ProFeature, items: T[], run: (items: T[]) => Promise<number>, verb: GateVerb = 'clean') => {
+      if (!items.length) return;
+      const remaining = freeLeftNow();
+      const d = decideGate({ isPro: isProRef.current, feature, count: items.length, remaining });
+      const go = (subset: T[], counts: boolean) => {
+        void run(subset)
+          .then((done) => {
+            if (counts) spendFree(done);
+          })
+          .catch(() => {});
+      };
+      if (!d.needsPaywall) return go(items, d.countsAgainstAllowance);
+      const upgrade = (placement: 'daily-limit' | 'pro') => {
+        afterUnlock.current = null;
+        afterUnlockConvert.current = null;
+        afterUnlockAction.current = () => go(items, false);
+        router.push({ pathname: '/paywall', params: { placement } });
+      };
+      if (!d.countsAgainstAllowance) return upgrade('pro');
+      if (shouldOpenDailyLimit({ isPro: isProRef.current, remaining, count: items.length })) return upgrade('daily-limit');
+      const label = verb === 'merge' ? 'Merge' : verb === 'add' ? 'Add' : 'Clean';
+      const buttons: { text: string; style?: 'cancel'; onPress?: () => void }[] = [{ text: 'Not now', style: 'cancel' }];
+      if (d.freeNow > 0) buttons.push({ text: `${label} ${d.freeNow.toLocaleString('en-US')} free`, onPress: () => go(items.slice(0, d.freeNow), true) });
+      buttons.push({ text: 'See Pro', onPress: () => upgrade('pro') });
+      Alert.alert('Daily free limit', crossLimitMessage(d.freeNow, items.length, verb), buttons);
+    },
+    [spendFree],
   );
 
   const startConvert = useCallback(
@@ -553,6 +589,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       }
       afterUnlockConvert.current = { items, videoBytes };
       afterUnlock.current = null;
+      afterUnlockAction.current = null;
       router.push({ pathname: '/paywall', params: { placement: 'convert' } });
     },
     [access, requestAccess, convertLive],
@@ -561,8 +598,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const completeUnlock = useCallback(() => {
     const plan = afterUnlock.current;
     const convert = afterUnlockConvert.current;
+    const action = afterUnlockAction.current;
     afterUnlock.current = null;
     afterUnlockConvert.current = null;
+    afterUnlockAction.current = null;
+    if (action) {
+      router.back();
+      action();
+      return;
+    }
     if (convert) {
       router.replace('/cleaning');
       void convertLive(convert.items, convert.videoBytes);
@@ -598,10 +642,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     () => ({
       ready, onboarded, finishOnboarding, paywallPending, clearPaywallPending, access, canAskAgain, requestAccess,
       openSettings: () => Linking.openSettings(), manageLimited,
-      disk, refreshDisk, scanning, progress, result, scan, cancelScan, cleaning, startClean, startConvert, completeUnlock, isPro, freeLeft,
+      disk, refreshDisk, scanning, progress, result, scan, cancelScan, cleaning, startClean, startConvert, completeUnlock, runGated, isPro, freeLeft,
       tempSize, pending, dismissPending, openPhotos, reminders, setReminders, lifetimeFreed, lifetimeItems, lastFreed,
     }),
-    [ready, onboarded, finishOnboarding, paywallPending, clearPaywallPending, access, canAskAgain, requestAccess, manageLimited, disk, refreshDisk, scanning, progress, result, scan, cancelScan, cleaning, startClean, startConvert, completeUnlock, isPro, freeLeft, tempSize, pending, dismissPending, openPhotos, reminders, setReminders, lifetimeFreed, lifetimeItems, lastFreed],
+    [ready, onboarded, finishOnboarding, paywallPending, clearPaywallPending, access, canAskAgain, requestAccess, manageLimited, disk, refreshDisk, scanning, progress, result, scan, cancelScan, cleaning, startClean, startConvert, completeUnlock, runGated, isPro, freeLeft, tempSize, pending, dismissPending, openPhotos, reminders, setReminders, lifetimeFreed, lifetimeItems, lastFreed],
   );
   return <StoreCtx.Provider value={value}>{children}</StoreCtx.Provider>;
 }

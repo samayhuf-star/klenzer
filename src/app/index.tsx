@@ -254,6 +254,26 @@ export default function Home() {
             </View>
             <Ionicons name="chevron-forward" size={18} color={colors.ink3} />
           </PressableScale>
+          <PressableScale onPress={() => router.push('/secret-album')} accessibilityLabel="Secret Album" testID="tool-secret-album" style={[styles.card, styles.cat]}>
+            <View style={[styles.catIcon, { backgroundColor: colors.mintSoft }]}>
+              <Ionicons name="lock-closed-outline" size={24} color={colors.mintDeep} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.catTitle}>Secret Album</Text>
+              <Text style={styles.catHint}>Hide private photos behind Face ID or a PIN, on this iPhone only.</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={colors.ink3} />
+          </PressableScale>
+          <PressableScale onPress={() => router.push('/contacts')} accessibilityLabel="Merge duplicate contacts" testID="tool-contacts" style={[styles.card, styles.cat]}>
+            <View style={[styles.catIcon, { backgroundColor: colors.blueSoft }]}>
+              <Ionicons name="people-outline" size={24} color={colors.blue} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.catTitle}>Merge duplicate contacts</Text>
+              <Text style={styles.catHint}>Find contacts with the same name, number or email.</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={colors.ink3} />
+          </PressableScale>
         {result && !scanning && (
           <Animated.View entering={FadeInDown.delay(80)} style={{ gap: 12 }}>
             <Category kind="duplicates" icon="copy" tone={colors.blue} soft={colors.blueSoft} title="Duplicates and near-identical" count={dupExtraCount(result.duplicates)} bytes={dupReclaimable(result.duplicates)} hint="Photos taken at the same moment, same size" />
@@ -301,6 +321,7 @@ export default function Home() {
           </Animated.View>
         )}
         </View>
+
 
         {(lifetimeFreed > 0 || lifetimeItems > 0) && (
           <View style={styles.lifetime}>
@@ -367,6 +388,7 @@ function Category(p: { onPress?: () => void; kind: string; icon: string; tone: s
     </PressableScale>
   );
 }
+
 
 function Notice({ icon, tone, title, body, children }: { icon: string; tone: 'amber' | 'blue'; title: string; body: string; children: ReactNode }) {
   const bg = tone === 'amber' ? colors.amberSoft : colors.blueSoft;
