@@ -6,6 +6,7 @@ export const colors = {
   ink2: '#6D6488',
   ink3: '#9A91B2',
   line: '#E7DEF6',
+  track: '#EDE4FF',
   mint: '#5DDCB8',
   mintDeep: '#1FA87A',
   blue: '#7C5CBF',
@@ -32,7 +33,7 @@ export const fonts = {
   display: 'Fraunces_700Bold',
 };
 
-export const radius = { sm: 14, md: 20, lg: 28, pill: 999 };
+export const radius = { sm: 14, md: 20, lg: 28, xl: 32, pill: 999 };
 
 export const shadow = {
   shadowColor: '#7C5CBF',

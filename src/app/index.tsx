@@ -214,6 +214,39 @@ export default function Home() {
           </Animated.View>
         )}
 
+        {!scanning && (
+          <Animated.View entering={FadeInDown.delay(120)} style={{ marginTop: 22, gap: 12 }} testID="home-tools">
+            <Text style={styles.section}>Tools</Text>
+            <Tool
+              icon="swap-horizontal"
+              tone={colors.mintDeep}
+              soft={colors.mintSoft}
+              title="Swipe to Organize"
+              hint="Go through a month of photos: swipe left to delete, right to keep"
+              onPress={() => router.push('/swipe')}
+              testID="tool-swipe"
+            />
+            <Tool
+              icon="lock-closed"
+              tone={colors.violet}
+              soft={colors.violetSoft}
+              title="Secret Album"
+              hint="Hide private photos behind Face ID or a PIN, on this iPhone only"
+              onPress={() => router.push('/secret-album')}
+              testID="tool-secret-album"
+            />
+            <Tool
+              icon="people"
+              tone={colors.blue}
+              soft={colors.blueSoft}
+              title="Merge duplicate contacts"
+              hint="Find contacts with the same name, number or email"
+              onPress={() => router.push('/contacts')}
+              testID="tool-contacts"
+            />
+          </Animated.View>
+        )}
+
         {(lifetimeFreed > 0 || lifetimeItems > 0) && (
           <View style={styles.lifetime}>
             <Ionicons name="leaf" size={18} color={colors.mintDeep} />
@@ -249,6 +282,21 @@ function Category(p: { onPress?: () => void; kind: string; icon: string; tone: s
         </View>
       )}
       {!empty && <Ionicons name="chevron-forward" size={18} color={colors.ink3} />}
+    </PressableScale>
+  );
+}
+
+function Tool(p: { icon: string; tone: string; soft: string; title: string; hint: string; onPress: () => void; testID?: string }) {
+  return (
+    <PressableScale onPress={p.onPress} accessibilityLabel={p.title} accessibilityHint={p.hint} style={[styles.card, styles.cat]} testID={p.testID}>
+      <View style={[styles.catIcon, { backgroundColor: p.soft }]}>
+        <Ionicons name={p.icon as never} size={24} color={p.tone} />
+      </View>
+      <View style={{ flex: 1 }}>
+        <Text style={styles.catTitle}>{p.title}</Text>
+        <Text style={styles.catHint}>{p.hint}</Text>
+      </View>
+      <Ionicons name="chevron-forward" size={18} color={colors.ink3} />
     </PressableScale>
   );
 }

@@ -86,7 +86,7 @@
       [
         "expo-media-library",
         {
-          "photosPermission": "Klenzer reads your photo library on this device to find duplicates, screenshots, Live Photos and large videos, and to convert a Live Photo to a still when you ask. Nothing is uploaded, and nothing is deleted until you confirm.",
+          "photosPermission": "Klenzer reads your photo library on this device to find duplicates, screenshots, Live Photos and large videos, to convert a Live Photo to a still when you ask, and to move photos you pick into Secret Album. Nothing is uploaded, and nothing is deleted until you confirm.",
           "savePhotosPermission": "Klenzer saves a still photo when you convert a Live Photo. Nothing is uploaded.",
           "granularPermissions": [
             "photo",
@@ -105,7 +105,33 @@
         }
       ],
       "expo-web-browser",
-      "./plugins/withoutPushEntitlement"
+      "./plugins/withoutPushEntitlement",
+      [
+        "expo-contacts",
+        {
+          "contactsPermission": "Ai Klenzer finds and merges duplicate contacts on your device. Contacts never leave your phone."
+        }
+      ],
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Ai Klenzer uses Face ID to unlock your Secret Album. Face data stays with iOS and is never shared with Ai Klenzer."
+        }
+      ],
+      [
+        "expo-secure-store",
+        {
+          "faceIDPermission": "Ai Klenzer uses Face ID to unlock your Secret Album. Face data stays with iOS and is never shared with Ai Klenzer."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Klenzer reads your photo library on this device to find duplicates, screenshots, Live Photos and large videos, to convert a Live Photo to a still when you ask, and to move photos you pick into Secret Album. Nothing is uploaded, and nothing is deleted until you confirm.",
+          "cameraPermission": false,
+          "microphonePermission": false
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true
