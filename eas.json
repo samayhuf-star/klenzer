@@ -8,7 +8,8 @@
       "developmentClient": true,
       "distribution": "internal",
       "env": {
-        "EXPO_PUBLIC_RC_IOS_KEY": "appl_mtpHcUKZntKUiGIMpXApcgmUGvh"
+        "EXPO_PUBLIC_RC_IOS_KEY": "appl_mtpHcUKZntKUiGIMpXApcgmUGvh",
+        "EXPO_PUBLIC_ONESIGNAL_APP_ID": "6849a926-8ea6-4413-8531-b6fab30ce812"
       }
     },
     "preview": {
@@ -17,7 +18,8 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_RC_IOS_KEY": "appl_mtpHcUKZntKUiGIMpXApcgmUGvh"
+        "EXPO_PUBLIC_RC_IOS_KEY": "appl_mtpHcUKZntKUiGIMpXApcgmUGvh",
+        "EXPO_PUBLIC_ONESIGNAL_APP_ID": "6849a926-8ea6-4413-8531-b6fab30ce812"
       }
     },
     "production": {
@@ -26,7 +28,8 @@
         "buildType": "app-bundle"
       },
       "env": {
-        "EXPO_PUBLIC_RC_IOS_KEY": "appl_mtpHcUKZntKUiGIMpXApcgmUGvh"
+        "EXPO_PUBLIC_RC_IOS_KEY": "appl_mtpHcUKZntKUiGIMpXApcgmUGvh",
+        "EXPO_PUBLIC_ONESIGNAL_APP_ID": "6849a926-8ea6-4413-8531-b6fab30ce812"
       }
     },
     "simulator": {
@@ -39,7 +42,8 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_RC_IOS_KEY": "appl_mtpHcUKZntKUiGIMpXApcgmUGvh"
+        "EXPO_PUBLIC_RC_IOS_KEY": "appl_mtpHcUKZntKUiGIMpXApcgmUGvh",
+        "EXPO_PUBLIC_ONESIGNAL_APP_ID": "6849a926-8ea6-4413-8531-b6fab30ce812"
       }
     }
   },

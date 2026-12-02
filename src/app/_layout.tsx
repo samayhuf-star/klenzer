@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AnimatedSplash } from '../components/AnimatedSplash';
+import { initOneSignal } from '../lib/push';
 import { StoreProvider, useStore } from '../lib/store';
 import { colors } from '../theme';
 
@@ -57,6 +58,10 @@ function Shell() {
 }
 
 export default function RootLayout() {
+  useEffect(() => {
+    initOneSignal();
+  }, []);
+
   return (
     <SafeAreaProvider>
       <StoreProvider>
