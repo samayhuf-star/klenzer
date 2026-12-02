@@ -17,6 +17,7 @@ import {
 import { DiskInfo, getDiskInfo, getDiskInfoSync } from './disk';
 import { Kind } from './kinds';
 import { initIAP, onEntitlementChange, refreshEntitlements } from './purchases';
+import { idleScanUi, reduceScanUi, ScanUi, shouldKeepScanResult } from './scan-session';
 import { deleteItems, Item, Progress, ScanResult, scanLibrary } from './scanner';
 import { clearTemp, tempBytes } from './temp';
 import { disableReminders, enableReminders, permissionState, remindersPref, scheduleReminders } from './reminders';
@@ -98,8 +99,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [access, setAccess] = useState<Access>('unknown');
   const [canAskAgain, setCanAskAgain] = useState(true);
   const [disk, setDisk] = useState<DiskInfo>(() => getDiskInfoSync());
-  const [scanning, setScanning] = useState(false);
-  const [progress, setProgress] = useState<Progress | null>(null);
+  const [scanUi, setScanUi] = useState<ScanUi>(idleScanUi);
+  const scanUiRef = useRef<ScanUi>(idleScanUi());
   const [result, setResult] = useState<ScanResult | null>(null);
   const [lifetimeFreed, setLifetimeFreed] = useState(0);
   const [lifetimeItems, setLifetimeItems] = useState(0);
@@ -308,26 +309,42 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     Linking.openSettings();
   }, []);
 
+  const dispatchScan = useCallback((event: Parameters<typeof reduceScanUi>[1]) => {
+    const next = reduceScanUi(scanUiRef.current, event);
+    scanUiRef.current = next;
+    setScanUi(next);
+    return next;
+  }, []);
+
+  const scanning = scanUi.scanning;
+  const progress = scanUi.progress;
+
   const scan = useCallback(async () => {
     let a = access;
     if (a === 'unknown' || a === 'denied') a = await requestAccess();
     if (a !== 'granted' && a !== 'limited') return;
-    signal.current = { cancelled: false };
-    setScanning(true);
-    setProgress({ phase: 'reading', done: 0, total: 0 });
+    signal.current.cancelled = true;
+    const local = { cancelled: false };
+    signal.current = local;
+    const started = dispatchScan({ type: 'start' });
+    const generation = started.generation;
     try {
-      const r = await scanLibrary(setProgress, signal.current);
-      if (!signal.current.cancelled) setResult(r);
+      const r = await scanLibrary((next) => {
+        if (local.cancelled) return;
+        dispatchScan({ type: 'progress', generation, progress: next });
+      }, local);
+      if (shouldKeepScanResult(scanUiRef.current, generation, local.cancelled)) setResult(r);
     } finally {
-      setScanning(false);
-      setProgress(null);
+      dispatchScan({ type: 'finish', generation, cancelled: local.cancelled });
       refreshDisk();
     }
-  }, [access, requestAccess, refreshDisk]);
+  }, [access, requestAccess, refreshDisk, dispatchScan]);
 
   const cancelScan = useCallback(() => {
+    // Drop the dashboard back to idle before the native page call returns.
     signal.current.cancelled = true;
-  }, []);
+    dispatchScan({ type: 'cancel' });
+  }, [dispatchScan]);
 
   const patch = (fn: (rows: CleanRow[]) => CleanRow[], extra: Partial<Cleaning> = {}) =>
     setCleaning((c) => (c ? { ...c, ...extra, rows: fn(c.rows) } : c));
