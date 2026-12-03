@@ -1,7 +1,7 @@
 import { formatBytes } from './format';
 import { consumeAllowance, dailyLimitReached, decideGate, FREE_DAILY_ACTIONS, freshAllowance, remainingFree } from './gating';
 import { mascotHook, mascotMood, STORAGE_HEAVY_MIN, STORAGE_LIGHT_MAX } from './mascot';
-import { DAILY_LIMIT_TITLE, GO_UNLIMITED, HOME_BANNER_TITLE, MAYBE_LATER, PAYWALL_PLACEMENTS, paywallCanDismiss, paywallCopy, plansForPaywall, postScanHeadline, PRESERVED_PRODUCT_IDS, purchaseCta, showStorageBanner, speechLine, TRIAL_CTA } from './paywall';
+import { DAILY_LIMIT_TITLE, dismissPaywall, GO_UNLIMITED, HOME_BANNER_TITLE, MAYBE_LATER, PAYWALL_CLOSE, PAYWALL_PLACEMENTS, paywallCanDismiss, paywallCopy, plansForPaywall, postScanHeadline, PRESERVED_PRODUCT_IDS, purchaseCta, showStorageBanner, speechLine, TRIAL_CTA } from './paywall';
 import { RC_ENTITLEMENT } from './config';
 import { CARE_BODY, CARE_TITLE } from './home-dashboard';
 import { ONBOARDING_SLIDES } from './onboarding-copy';
@@ -96,9 +96,12 @@ describe('paywall placements and product ids', () => {
       'settings',
     ]);
     expect(PAYWALL_PLACEMENTS.find((p) => p.id === 'onboarding')).toMatchObject({ cta: TRIAL_CTA, secondary: MAYBE_LATER });
-    expect(paywallCanDismiss('onboarding')).toBe(false);
-    expect(paywallCanDismiss('daily-limit')).toBe(true);
-    expect(paywallCanDismiss('settings')).toBe(true);
+    for (const placement of PAYWALL_PLACEMENTS) {
+      expect(paywallCanDismiss(placement.id)).toBe(true);
+    }
+    expect(PAYWALL_CLOSE).toMatchObject({ label: 'Close', symbol: '×', visible: true, minSize: 44 });
+    expect(dismissPaywall('onboarding')).toEqual({ clearPending: true, route: '/' });
+    expect(dismissPaywall('settings').clearPending).toBe(true);
     expect(DAILY_LIMIT_TITLE).toBe('Your storage buddy needs a break');
     expect(HOME_BANNER_TITLE).toBe('Unlock Pro to lighten the load');
     expect(GO_UNLIMITED).toBe('Go Unlimited');

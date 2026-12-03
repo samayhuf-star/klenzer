@@ -3,7 +3,7 @@ import * as Haptics from 'expo-haptics';
 import { router, useLocalSearchParams } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, BackHandler, Platform, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Alert, Platform, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button } from '../components/Button';
 import { PastelScreen } from '../components/PastelScreen';
@@ -11,7 +11,7 @@ import { PressableScale } from '../components/PressableScale';
 import { Sheep } from '../components/Sheep';
 import { PRIVACY_URL, TERMS_URL } from '../lib/config';
 import { formatBytes } from '../lib/format';
-import { MAYBE_LATER, paywallCanDismiss, paywallCopy, plansForPaywall, purchaseCta, TRIAL_CTA, displayPrice, planTitle } from '../lib/paywall';
+import { dismissPaywall, MAYBE_LATER, paywallCanDismiss, PAYWALL_CLOSE, paywallCopy, plansForPaywall, purchaseCta, TRIAL_CTA, displayPrice, planTitle } from '../lib/paywall';
 import { buy, loadPlans, PLANS_UNAVAILABLE_MESSAGE, restore, type PlansLoad } from '../lib/purchases';
 import { reclaimableBytes } from '../lib/reclaim';
 import { useStore } from '../lib/store';
@@ -56,16 +56,11 @@ export default function Paywall() {
   const cta = purchaseCta(chosen ?? null);
   const canDismiss = paywallCanDismiss(placement);
 
-  useEffect(() => {
-    if (canDismiss) return;
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => true);
-    return () => sub.remove();
-  }, [canDismiss]);
-
   const leave = () => {
     if (!canDismiss) return;
-    clearPaywallPending();
-    if (!router.canGoBack()) router.replace('/');
+    const next = dismissPaywall(placement);
+    if (next.clearPending) clearPaywallPending();
+    if (next.route === '/' || !router.canGoBack()) router.replace('/');
     else router.back();
   };
 
@@ -109,13 +104,9 @@ export default function Paywall() {
         <View style={styles.top}>
           <View style={{ width: 44 }} />
           <Text style={styles.kicker}>Klenzer Pro</Text>
-          {canDismiss ? (
-            <PressableScale onPress={leave} accessibilityLabel="Close" style={styles.close}>
-              <Ionicons name="close" size={22} color={colors.ink} />
-            </PressableScale>
-          ) : (
-            <View style={{ width: 44 }} />
-          )}
+          <PressableScale testID="paywall-close" onPress={leave} accessibilityLabel={PAYWALL_CLOSE.label} style={styles.close}>
+            <Ionicons name="close" size={22} color={colors.ink} />
+          </PressableScale>
         </View>
         <View style={{ alignItems: 'center', marginTop: compact ? 0 : 6 }}>
           <Sheep mood={copy.mood} size={sheepSize} />
