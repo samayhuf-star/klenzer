@@ -10,9 +10,16 @@ export const HOME_BANNER_TITLE = 'Unlock Pro to lighten the load';
 export const DAILY_LIMIT_TITLE = 'Your storage buddy needs a break';
 export const GO_UNLIMITED = 'Go Unlimited';
 
-/** Post-onboarding is the only placement that cannot be skipped. */
-export function paywallCanDismiss(placement: string): boolean {
-  return placement !== 'onboarding';
+/** Every paywall, including the one right after onboarding, has a visible close control. */
+export const PAYWALL_CLOSE = { label: 'Close', symbol: '×', minSize: 44, visible: true } as const;
+
+export function paywallCanDismiss(_placement: string): boolean {
+  return true;
+}
+
+/** Close clears the onboarding gate and opens the free app. Other placements step back. */
+export function dismissPaywall(placement: string): { clearPending: true; route: '/' | 'back' } {
+  return { clearPending: true, route: placement === 'onboarding' ? '/' : 'back' };
 }
 
 export const PAYWALL_PLACEMENTS = [
