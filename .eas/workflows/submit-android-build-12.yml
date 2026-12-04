@@ -1,0 +1,9 @@
+name: Submit Android 1.1.5 build 12 to closed testing
+jobs:
+  submit_android:
+    name: Submit build 12 to Play closed testing
+    type: submit
+    params:
+      platform: android
+      build_id: d8f274fc-f6d1-4435-ab71-64418d5e71b6
+      profile: production
