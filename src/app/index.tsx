@@ -84,7 +84,8 @@ export default function Home() {
   };
 
   const openPaywall = (placement: string) => {
-    router.push({ pathname: '/paywall', params: { placement } });
+    const normalized = placement === 'settings' ? 'settings' : 'usage';
+    router.push({ pathname: '/paywall', params: { placement: normalized } });
   };
 
   const runClean = () => {

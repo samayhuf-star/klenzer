@@ -17,6 +17,7 @@ import {
 import { DiskInfo, getDiskInfo, getDiskInfoSync } from './disk';
 import { Kind } from './kinds';
 import { trackOnboardingComplete } from './analytics';
+import { recordPaywallKeyAction, queuePostOnboardingPaywall } from './paywall-gate';
 import { initIAP, onEntitlementChange, refreshEntitlements } from './purchases';
 import { idleScanUi, reduceScanUi, ScanUi, shouldKeepScanResult } from './scan-session';
 import { deleteItems, Item, Progress, ScanResult, scanLibrary } from './scanner';
@@ -174,6 +175,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setOnboarded(true);
     trackOnboardingComplete().catch(() => {});
     AsyncStorage.setItem(KEYS.onboarded, '1').catch(() => {});
+    if (!isProRef.current) queuePostOnboardingPaywall().catch(() => {});
   }, []);
 
   const requestAccess = useCallback(async () => {
@@ -474,6 +476,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     allowanceRef.current = next;
     setAllowance(next);
     AsyncStorage.setItem(KEYS.allowance, JSON.stringify(next)).catch(() => {});
+    recordPaywallKeyAction().catch(() => {});
   }, []);
 
   const freeLeftNow = () => remainingFree(allowanceRef.current, new Date());
@@ -493,16 +496,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const remaining = freeLeftNow();
       const d = decideGate({ isPro: isProRef.current, feature: 'delete', count: total, remaining });
       if (!d.needsPaywall) return run(plan, d.countsAgainstAllowance);
-      const upgrade = (placement: 'daily-limit' | 'pro') => {
+      const upgrade = () => {
         afterUnlock.current = plan;
         afterUnlockConvert.current = null;
-        router.push({ pathname: '/paywall', params: { placement } });
+        router.push({ pathname: '/paywall', params: { placement: 'usage' } });
       };
-      if (shouldOpenDailyLimit({ isPro: isProRef.current, remaining, count: total })) return upgrade('daily-limit');
+      if (shouldOpenDailyLimit({ isPro: isProRef.current, remaining, count: total })) return upgrade();
       const freePlan = takeAcrossGroups(plan, d.freeNow - (hasTemp ? 1 : 0), (g) => g.kind === 'temp');
       const buttons: { text: string; style?: 'cancel'; onPress?: () => void }[] = [{ text: 'Not now', style: 'cancel' }];
       if (d.freeNow > 0) buttons.push({ text: `Clean ${d.freeNow.toLocaleString('en-US')} free`, onPress: () => run(freePlan, true) });
-      buttons.push({ text: 'See Pro', onPress: () => upgrade('pro') });
+      buttons.push({ text: 'See Pro', onPress: () => upgrade() });
       Alert.alert('Daily free limit', crossLimitMessage(d.freeNow, mediaCount || total), buttons);
     },
     [clean, spendFree],
@@ -530,7 +533,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       }
       afterUnlockConvert.current = { items, videoBytes };
       afterUnlock.current = null;
-      router.push({ pathname: '/paywall', params: { placement: 'convert' } });
+      router.push({ pathname: '/paywall', params: { placement: 'usage' } });
     },
     [access, requestAccess, convertLive],
   );

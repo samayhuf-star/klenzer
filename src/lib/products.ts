@@ -14,6 +14,8 @@ export type ProductDef = {
 };
 
 /** USA fallback labels when StoreKit has not returned a localized price yet. */
+export const LIFETIME_PRODUCT_ID = 'com.krosz.klenzer.lifetime';
+
 export const FALLBACK_DISPLAY_PRICES: Record<PlanKind, string> = {
   weekly: '$2.99',
   monthly: '$5.99',
@@ -45,11 +47,11 @@ export const PRODUCT_CATALOG: ProductDef[] = [
     hint: 'Cancel any time.',
   },
   {
-    id: 'com.krosz.klenzer.lifetime',
+    id: LIFETIME_PRODUCT_ID,
     kind: 'lifetime',
     type: 'in-app',
     title: 'Lifetime',
-    hint: 'Pay once, clean forever. No trial.',
+    hint: '7 days free, then $39.99 one-time.',
   },
 ];
 

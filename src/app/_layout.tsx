@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AnalyticsNavigation } from '../components/AnalyticsNavigation';
+import { PaywallAutoGate } from '../components/PaywallAutoGate';
 import { AnimatedSplash } from '../components/AnimatedSplash';
 import { initFirebaseTelemetry } from '../lib/analytics';
 import { initOneSignal } from '../lib/push';
@@ -26,11 +27,11 @@ function Shell() {
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
       <StatusBar style="dark" />
       <AnalyticsNavigation />
+      <PaywallAutoGate />
       {loaded && ready && (
         <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: 'transparent' }, animation: 'slide_from_right' }}>
           <Stack.Protected guard={!onboarded}>
             <Stack.Screen name="onboarding" options={{ animation: 'fade' }} />
-            <Stack.Screen name="paywall" options={{ animation: 'fade', gestureEnabled: false }} />
           </Stack.Protected>
           <Stack.Protected guard={onboarded}>
             <Stack.Screen name="index" />

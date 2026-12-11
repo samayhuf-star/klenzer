@@ -20,8 +20,14 @@ import {
   trackPurchaseSuccess,
   trackTrialStart,
 } from './analytics';
-import { defaultPlanKind, FALLBACK_DISPLAY_PRICES, PRODUCT_CATALOG, productIds, type PlanKind, type ProductDef } from './products';
 import { DEMO } from './demo';
+import {
+  isLifetimeAppTrialActive,
+  LIFETIME_APP_TRIAL_DAYS,
+  lifetimeAppTrialWasStarted,
+  startLifetimeAppTrial,
+} from './lifetime-trial';
+import { defaultPlanKind, FALLBACK_DISPLAY_PRICES, LIFETIME_PRODUCT_ID, PRODUCT_CATALOG, productIds, type PlanKind, type ProductDef } from './products';
 
 /**
  * Native StoreKit 2 / Play Billing via expo-iap (OpenIAP).
@@ -40,8 +46,10 @@ export type Plan = ProductDef & {
   /** Localized price from the store; null until the store responds. */
   price: string | null;
   storeProduct: StoreProduct | null;
-  /** Set when the store reports a free trial AND this user is eligible. Lifetime is always null. */
+  /** Yearly only: StoreKit intro free trial when eligible. */
   trialDays: number | null;
+  /** Lifetime only: app-side trial before the one-time purchase (Secure Store). */
+  appTrialDays: number | null;
   currencyCode: string | null;
 };
 
@@ -82,6 +90,7 @@ export function shellPlans(): Plan[] {
     price: null,
     storeProduct: null,
     trialDays: null,
+    appTrialDays: null,
     currencyCode: null,
   }));
 }
@@ -201,8 +210,7 @@ async function reconcileOpenTransactions(): Promise<void> {
   }
 }
 
-/** Anyone who bought through StoreKit (before or after RevenueCat) keeps Pro via Apple's receipts. */
-export async function hasProEntitlement(): Promise<boolean> {
+async function hasStoreProEntitlement(): Promise<boolean> {
   if (Platform.OS === 'web') return false;
   if (!(await connect())) return false;
   try {
@@ -214,6 +222,14 @@ export async function hasProEntitlement(): Promise<boolean> {
     logErr('entitlements', e);
     return false;
   }
+}
+
+/** Store purchase, active sub, or the app-side Lifetime 7-day trial. */
+export async function hasProEntitlement(): Promise<boolean> {
+  if (Platform.OS === 'web') return false;
+  if (await hasStoreProEntitlement()) return true;
+  if (await isLifetimeAppTrialActive()) return true;
+  return false;
 }
 
 export async function initIAP(): Promise<boolean> {
@@ -270,23 +286,40 @@ function mergePlans(fromStore: Map<string, StoreProduct>): { plans: Plan[]; stor
       price: product?.displayPrice ?? null,
       storeProduct: product,
       trialDays: null,
+      appTrialDays: null,
       currencyCode: product && 'currency' in product ? (product.currency ?? null) : null,
     });
   }
   return { plans, storeOk };
 }
 
+async function attachLifetimeAppTrial(plans: Plan[]): Promise<void> {
+  const started = await lifetimeAppTrialWasStarted();
+  let ownsLifetime = false;
+  if (Platform.OS !== 'web' && (await connect())) {
+    try {
+      const purchases = await getAvailablePurchases({ onlyIncludeActiveItemsIOS: true });
+      ownsLifetime = purchases.some((p) => p.productId === LIFETIME_PRODUCT_ID);
+    } catch (e) {
+      logErr('lifetimeOwnership', e);
+    }
+  }
+  for (const plan of plans) {
+    if (plan.kind !== 'lifetime') continue;
+    plan.appTrialDays = !ownsLifetime && !started ? LIFETIME_APP_TRIAL_DAYS : null;
+  }
+}
+
 export async function loadPlans(): Promise<PlansLoad> {
   const shells = shellPlans();
   if (DEMO) {
-    return {
-      plans: shells.map((p) => ({
-        ...p,
-        price: FALLBACK_DISPLAY_PRICES[p.kind],
-        trialDays: p.kind === 'yearly' ? 7 : null,
-      })),
-      error: null,
-    };
+    const plans = shells.map((p) => ({
+      ...p,
+      price: FALLBACK_DISPLAY_PRICES[p.kind],
+      trialDays: p.kind === 'yearly' ? 7 : null,
+      appTrialDays: p.kind === 'lifetime' ? 7 : null,
+    }));
+    return { plans, error: null };
   }
   if (Platform.OS === 'web') {
     return { plans: shells, error: PLANS_UNAVAILABLE_MESSAGE };
@@ -302,9 +335,11 @@ export async function loadPlans(): Promise<PlansLoad> {
     const ok = await introEligible(plan.storeProduct);
     plan.trialDays = trialDaysFromProduct(plan.storeProduct, ok, plan.kind);
   }
+  await attachLifetimeAppTrial(plans);
 
   if (!storeOk) {
     trackProductsLoadFailed(PLANS_UNAVAILABLE_MESSAGE).catch(() => {});
+    await attachLifetimeAppTrial(shells);
     return { plans: shells, error: PLANS_UNAVAILABLE_MESSAGE };
   }
   return { plans, error: null };
@@ -316,9 +351,22 @@ function androidOfferToken(product: ProductSubscription): string | undefined {
 }
 
 export async function buy(plan: Plan): Promise<BuyResult> {
+  if (pendingBuy) return 'error';
+
+  if (plan.kind === 'lifetime' && plan.appTrialDays && plan.appTrialDays > 0) {
+    trackPurchaseAttempt(plan.id).catch(() => {});
+    const ok = await startLifetimeAppTrial();
+    if (!ok) {
+      trackPurchaseFail({ product_id: plan.id, error_code: 'trial_unavailable', error_message: 'trial already used', cancelled: false }).catch(() => {});
+      return 'error';
+    }
+    trackTrialStart(plan.id).catch(() => {});
+    await refreshEntitlements();
+    return 'purchased';
+  }
+
   const storeProduct = plan.storeProduct;
   if (!(await connect()) || !storeProduct) return 'error';
-  if (pendingBuy) return 'error';
 
   trackPurchaseAttempt(plan.id).catch(() => {});
 

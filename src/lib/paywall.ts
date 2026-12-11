@@ -51,10 +51,13 @@ export function plansForPaywall<T extends { kind: string }>(plans: T[]): T[] {
   });
 }
 
-export function purchaseCta(plan: { kind: string; trialDays: number | null; title?: string } | null): string {
+export function purchaseCta(
+  plan: { kind: string; trialDays: number | null; appTrialDays?: number | null; title?: string } | null,
+): string {
   if (!plan) return TRIAL_CTA;
-  if (plan.trialDays === 7) return TRIAL_CTA;
-  if (plan.trialDays && plan.trialDays > 0) return `Start ${plan.trialDays}-day free trial`;
+  const trial = plan.trialDays ?? plan.appTrialDays;
+  if (trial === 7) return TRIAL_CTA;
+  if (trial && trial > 0) return `Start ${trial}-day free trial`;
   if (plan.kind === 'lifetime') return 'Get Lifetime';
   if (plan.kind === 'yearly') return 'Continue with Yearly';
   return `Continue with ${plan.title || 'Pro'}`;
@@ -96,10 +99,22 @@ export function paywallCopy(placement: string, reclaimLabel: string | null): Pay
         body: 'Unlimited cleanups, plus converting Live Photos to stills. Scanning and reviewing stay free.',
         mood: 'calm',
       };
+    case 'daily':
+      return {
+        title: 'Your buddy misses Pro',
+        body: 'Come back when you are ready. Weekly, Monthly, Yearly, and Lifetime are here. Yearly uses a store trial; Lifetime can start with 7 days free in the app.',
+        mood: 'calm',
+      };
+    case 'usage':
+      return {
+        title: 'Keep cleaning together',
+        body: 'You have been tidying with the free limit. Pro removes the daily cap. Nothing is deleted until you confirm.',
+        mood: 'calm',
+      };
     case 'settings':
       return {
         title: GO_UNLIMITED,
-        body: 'Unlimited cleanups and Live Photo convert. Yearly includes a 7-day free trial when the store offers it.',
+        body: 'Unlimited cleanups and Live Photo convert. Yearly includes a StoreKit 7-day trial; Lifetime can start with a 7-day app trial, then $39.99 one-time.',
         mood: 'light',
       };
     case 'pro':
@@ -114,24 +129,11 @@ export function paywallCopy(placement: string, reclaimLabel: string | null): Pay
         body: 'Pro keeps the still and removes the motion clip, after you confirm. Yearly includes a 7-day free trial when the store offers it.',
         mood: 'calm',
       };
-    case 'onboarding_step':
-      return {
-        title: 'Go unlimited with Pro',
-        body: 'Weekly, Monthly, Yearly and Lifetime are here. Only Yearly includes a 7-day free trial. You can keep exploring onboarding.',
-        mood: 'light',
-      };
-    case 'onboarding_final':
-      return {
-        title: 'Keep your buddy feeling light',
-        body: 'Unlimited cleanups and Live Photo convert. Yearly includes a 7-day free trial; Weekly and Monthly do not.',
-        mood: 'light',
-      };
     case 'post_onboarding':
-    case 'onboarding':
     default:
       return {
         title: 'Unlock Klenzer Pro',
-        body: 'Weekly, Monthly, Yearly and Lifetime. Only Yearly includes a 7-day free trial when the store offers it.',
+        body: 'Weekly, Monthly, Yearly, and Lifetime. Yearly includes a StoreKit 7-day trial when eligible. Lifetime can start with 7 days free in the app, then $39.99 one-time.',
         mood: 'light',
       };
   }

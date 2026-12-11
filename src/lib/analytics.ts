@@ -83,13 +83,12 @@ function analyticsOr(api: AnalyticsApi) {
   return api.getAnalytics();
 }
 
-export async function trackPaywallView(placement: PaywallPlacement, screenIndex?: string | number): Promise<void> {
+export async function trackPaywallView(placement: PaywallPlacement): Promise<void> {
   const api = await loadAnalyticsApi();
   if (!api) return;
   try {
     await api.logEvent(analyticsOr(api), 'paywall_view', {
       placement: placement || 'unknown',
-      screen_index: screenIndex === undefined || screenIndex === '' ? '-1' : String(screenIndex),
     });
   } catch {
     // no-op

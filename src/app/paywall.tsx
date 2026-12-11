@@ -11,6 +11,7 @@ import { PressableScale } from '../components/PressableScale';
 import { Sheep } from '../components/Sheep';
 import { PRIVACY_URL, TERMS_URL } from '../lib/config';
 import { formatBytes } from '../lib/format';
+import { lifetimeAppTrialExpired } from '../lib/lifetime-trial';
 import {
   MAYBE_LATER,
   paywallCanDismiss,
@@ -20,8 +21,10 @@ import {
   displayPrice,
   planTitle,
 } from '../lib/paywall';
+import { analyticsPaywallPlacement, notePaywallOpened } from '../lib/paywall-gate';
 import { trackPaywallView } from '../lib/analytics';
-import { buy, loadPlans, PLANS_UNAVAILABLE_MESSAGE, restore, shellPlans, type PlansLoad } from '../lib/purchases';
+import { buy, loadPlans, PLANS_UNAVAILABLE_MESSAGE, restore, shellPlans, type Plan, type PlansLoad } from '../lib/purchases';
+import { LIFETIME_PRODUCT_ID } from '../lib/products';
 import { reclaimableBytes } from '../lib/reclaim';
 import { useStore } from '../lib/store';
 import { colors, fonts, radius, shadow } from '../theme';
@@ -29,22 +32,29 @@ import { colors, fonts, radius, shadow } from '../theme';
 const STORE = Platform.OS === 'ios' ? 'App Store' : 'Google Play';
 const ACCOUNT = Platform.OS === 'ios' ? 'Apple ID' : 'Google account';
 
+function trialLabel(plan: Plan): boolean {
+  return plan.trialDays === 7 || plan.appTrialDays === 7;
+}
+
+function planHint(plan: Plan): string {
+  if (plan.kind === 'lifetime' && plan.appTrialDays === 7) {
+    return '7 days free, then $39.99 one-time. No App Store charge until you buy Lifetime after the trial.';
+  }
+  if (plan.trialDays === 7) return '7 days free, then the store price. Cancel any time.';
+  return plan.hint;
+}
+
 export default function Paywall() {
   const insets = useSafeAreaInsets();
   const { height, width } = useWindowDimensions();
-  const { placement: raw, screen_index: screenIndexRaw, return_slide: returnSlideRaw } = useLocalSearchParams<{
-    placement?: string;
-    screen_index?: string;
-    return_slide?: string;
-  }>();
+  const { placement: raw, preset: presetRaw } = useLocalSearchParams<{ placement?: string; preset?: string }>();
   const placement = raw || 'settings';
-  const { result, completeUnlock, onboarded, finishOnboarding } = useStore();
-  const inOnboarding = placement === 'onboarding_step' || placement === 'onboarding_final';
+  const { result, completeUnlock } = useStore();
   const reclaim = reclaimableBytes(result);
   const reclaimLabel = reclaim > 0 ? formatBytes(reclaim) : null;
   const copy = paywallCopy(placement, reclaimLabel);
   const [offers, setOffers] = useState<PlansLoad>(() => ({ plans: plansForPaywall(shellPlans()), error: null }));
-  const [sel, setSel] = useState('com.krosz.klenzer.yearly');
+  const [sel, setSel] = useState(LIFETIME_PRODUCT_ID);
   const [busy, setBusy] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -52,30 +62,40 @@ export default function Paywall() {
   const sheepSize = Math.min(168, Math.max(112, width * 0.38), compact ? 124 : 168);
 
   useEffect(() => {
-    trackPaywallView(placement, screenIndexRaw).catch(() => {});
-  }, [placement, screenIndexRaw]);
+    const analyticsPlacement = analyticsPaywallPlacement(placement);
+    trackPaywallView(analyticsPlacement).catch(() => {});
+    notePaywallOpened(placement).catch(() => {});
+  }, [placement]);
 
   useEffect(() => {
     let alive = true;
-    loadPlans().then((loaded) => {
+    loadPlans().then(async (loaded) => {
       if (!alive) return;
       const plans = plansForPaywall(loaded.plans);
       setOffers({ ...loaded, plans });
-      const yearly = plans.find((p) => p.kind === 'yearly');
-      setSel(yearly?.id ?? plans[0]?.id ?? 'com.krosz.klenzer.yearly');
+      const fromParam = (presetRaw ?? '').trim();
+      const expired = await lifetimeAppTrialExpired();
+      const defaultId =
+        fromParam ||
+        (expired ? LIFETIME_PRODUCT_ID : plans.find((p) => p.kind === 'yearly')?.id) ||
+        plans[0]?.id ||
+        LIFETIME_PRODUCT_ID;
+      setSel(defaultId);
       setLoading(false);
     });
     return () => {
       alive = false;
     };
-  }, [attempt]);
+  }, [attempt, presetRaw]);
 
   const plans = offers.plans;
   const chosen = plans.find((p) => p.id === sel) ?? plans[0];
   const storeReady = !!chosen?.storeProduct;
+  const appTrialOnly = !!chosen?.appTrialDays && chosen.appTrialDays > 0;
+  const canPurchase = !!chosen && (appTrialOnly || storeReady);
   const cta = purchaseCta(chosen ?? null);
   const canDismiss = paywallCanDismiss(placement);
-  const showStoreError = !loading && !!offers?.error;
+  const showStoreError = !loading && !!offers?.error && !appTrialOnly;
 
   useEffect(() => {
     if (canDismiss) return;
@@ -85,28 +105,17 @@ export default function Paywall() {
 
   const leave = () => {
     if (!canDismiss) return;
-    if (placement === 'onboarding_step') {
-      const slide = (returnSlideRaw ?? '').trim() || '0';
-      router.replace({ pathname: '/onboarding', params: { slide } });
-      return;
-    }
-    if (placement === 'onboarding_final') {
-      finishOnboarding();
-      router.replace('/');
-      return;
-    }
-    if (!router.canGoBack()) router.replace('/');
+    if (placement === 'post_onboarding' || !router.canGoBack()) router.replace('/');
     else router.back();
   };
 
   const purchase = async () => {
-    if (!chosen || busy) return;
+    if (!chosen || busy || !canPurchase) return;
     setBusy(true);
     const r = await buy(chosen);
     setBusy(false);
     if (r === 'purchased') {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-      if (!onboarded && inOnboarding) finishOnboarding();
       completeUnlock();
     } else if (r === 'pending') {
       Alert.alert('Purchase pending', 'This purchase is waiting for approval. Klenzer will unlock once it is confirmed.');
@@ -122,7 +131,6 @@ export default function Paywall() {
     setBusy(false);
     if (r === 'restored') {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-      if (!onboarded && inOnboarding) finishOnboarding();
       completeUnlock();
     } else if (r === 'none') {
       Alert.alert('Nothing to restore', `No previous Klenzer purchase was found on this ${ACCOUNT}.`);
@@ -169,7 +177,7 @@ export default function Paywall() {
           <View style={{ gap: 10, marginTop: 16 }}>
             {plans.map((plan) => {
               const on = chosen?.id === plan.id;
-              const trial = plan.trialDays === 7;
+              const trial = trialLabel(plan);
               return (
                 <PressableScale
                   key={plan.id}
@@ -185,7 +193,7 @@ export default function Paywall() {
                       {plan.kind === 'yearly' && <Pill text={plan.badge || 'Best value'} />}
                       {trial && <Pill text="7-day free trial" mint />}
                     </View>
-                    <Text style={styles.planHint}>{trial ? '7 days free, then the store price. Cancel any time.' : plan.hint}</Text>
+                    <Text style={styles.planHint}>{planHint(plan)}</Text>
                   </View>
                   <Text style={styles.price}>{displayPrice(plan.price, plan.kind)}</Text>
                 </PressableScale>
@@ -194,15 +202,15 @@ export default function Paywall() {
           </View>
         )}
         <Text style={styles.legal}>
-          Prices come from the {STORE}. If a price is still loading, the store shows it before you pay. Subscriptions renew until you cancel. Lifetime is paid once and has no trial. Scanning and reviewing stay free, and nothing is deleted until you confirm.
+          Prices come from the {STORE}. Yearly uses the store’s 7-day free trial when eligible. Lifetime can start with a 7-day app-side trial, then a one-time charge at the store price. Subscriptions renew until you cancel. Scanning stays free, and nothing is deleted until you confirm.
         </Text>
       </ScrollView>
       <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 12) }]}>
         <Button
           testID="paywall-cta"
-          label={loading ? 'Loading prices' : !storeReady ? 'Prices unavailable' : cta}
+          label={loading ? 'Loading prices' : !canPurchase ? 'Prices unavailable' : cta}
           busy={busy}
-          disabled={loading || !chosen || !storeReady}
+          disabled={loading || !canPurchase}
           onPress={purchase}
         />
         {canDismiss && <Button testID="paywall-later" variant="ghost" label={MAYBE_LATER} onPress={leave} />}
