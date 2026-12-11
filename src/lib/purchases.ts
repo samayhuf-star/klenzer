@@ -20,7 +20,7 @@ import {
   trackPurchaseSuccess,
   trackTrialStart,
 } from './analytics';
-import { defaultPlanKind, PRODUCT_CATALOG, productIds, type PlanKind, type ProductDef } from './products';
+import { defaultPlanKind, FALLBACK_DISPLAY_PRICES, PRODUCT_CATALOG, productIds, type PlanKind, type ProductDef } from './products';
 import { DEMO } from './demo';
 
 /**
@@ -96,7 +96,8 @@ function isIosSub(p: ProductSubscription): p is ProductSubscriptionIOS {
 
 const PERIOD_DAYS_IOS: Record<string, number> = { DAY: 1, WEEK: 7, MONTH: 30, YEAR: 365 };
 
-function trialDaysFromProduct(product: StoreProduct | null, eligible: boolean): number | null {
+function trialDaysFromProduct(product: StoreProduct | null, eligible: boolean, kind: PlanKind): number | null {
+  if (kind !== 'yearly') return null;
   if (!product || !eligible || !isSubProduct(product)) return null;
   if (Platform.OS === 'ios' && isIosSub(product)) {
     if (product.introductoryPricePaymentModeIOS !== 'free-trial') return null;
@@ -281,8 +282,8 @@ export async function loadPlans(): Promise<PlansLoad> {
     return {
       plans: shells.map((p) => ({
         ...p,
-        price: p.kind === 'yearly' ? '$29.99' : p.kind === 'monthly' ? '$5.99' : '$29.99',
-        trialDays: p.type === 'subs' ? 7 : null,
+        price: FALLBACK_DISPLAY_PRICES[p.kind],
+        trialDays: p.kind === 'yearly' ? 7 : null,
       })),
       error: null,
     };
@@ -294,9 +295,12 @@ export async function loadPlans(): Promise<PlansLoad> {
   let { plans, storeOk } = mergePlans(byId);
 
   for (const plan of plans) {
-    if (!plan.storeProduct || !isSubProduct(plan.storeProduct)) continue;
+    if (plan.kind !== 'yearly' || !plan.storeProduct || !isSubProduct(plan.storeProduct)) {
+      plan.trialDays = null;
+      continue;
+    }
     const ok = await introEligible(plan.storeProduct);
-    plan.trialDays = trialDaysFromProduct(plan.storeProduct, ok);
+    plan.trialDays = trialDaysFromProduct(plan.storeProduct, ok, plan.kind);
   }
 
   if (!storeOk) {

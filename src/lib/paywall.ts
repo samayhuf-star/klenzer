@@ -1,5 +1,5 @@
 import type { MascotMood } from './mascot';
-import { PRODUCT_CATALOG, type PlanKind } from './products';
+import { FALLBACK_DISPLAY_PRICES, PRODUCT_CATALOG, type PlanKind } from './products';
 
 /** Shown when the store has not returned a localized price yet, or the string is blank. */
 export const PRICE_FALLBACK = 'Price in the store';
@@ -10,9 +10,9 @@ export const HOME_BANNER_TITLE = 'Unlock Pro to lighten the load';
 export const DAILY_LIMIT_TITLE = 'Your storage buddy needs a break';
 export const GO_UNLIMITED = 'Go Unlimited';
 
-/** Post-onboarding paywall cannot be skipped; first launch can. */
-export function paywallCanDismiss(placement: string): boolean {
-  return placement !== 'post_onboarding' && placement !== 'onboarding';
+/** Onboarding step paywalls and in-app offers are dismissible. */
+export function paywallCanDismiss(_placement: string): boolean {
+  return true;
 }
 
 export const PAYWALL_PLACEMENTS = [
@@ -26,11 +26,15 @@ export const PAYWALL_PLACEMENTS = [
 
 export type PlacementId = (typeof PAYWALL_PLACEMENTS)[number]['id'];
 
-const ORDER: PlanKind[] = ['yearly', 'monthly', 'lifetime'];
+const ORDER: PlanKind[] = ['yearly', 'monthly', 'weekly', 'lifetime'];
 
-export function displayPrice(price: string | null | undefined): string {
+export function displayPrice(price: string | null | undefined, kind?: PlanKind | string): string {
   const trimmed = (price ?? '').trim();
-  return trimmed.length ? trimmed : PRICE_FALLBACK;
+  if (trimmed.length) return trimmed;
+  if (kind && kind in FALLBACK_DISPLAY_PRICES) {
+    return FALLBACK_DISPLAY_PRICES[kind as PlanKind];
+  }
+  return PRICE_FALLBACK;
 }
 
 export function planTitle(kind: string, fallback: string): string {
@@ -110,18 +114,24 @@ export function paywallCopy(placement: string, reclaimLabel: string | null): Pay
         body: 'Pro keeps the still and removes the motion clip, after you confirm. Yearly includes a 7-day free trial when the store offers it.',
         mood: 'calm',
       };
-    case 'first_launch':
+    case 'onboarding_step':
       return {
-        title: 'Unlock unlimited cleanups',
-        body: 'Yearly is highlighted, with a 7-day free trial when the store offers it. Monthly and Lifetime are here too. You can skip for now and meet your buddy first.',
+        title: 'Go unlimited with Pro',
+        body: 'Weekly, Monthly, Yearly and Lifetime are here. Only Yearly includes a 7-day free trial. You can keep exploring onboarding.',
+        mood: 'light',
+      };
+    case 'onboarding_final':
+      return {
+        title: 'Keep your buddy feeling light',
+        body: 'Unlimited cleanups and Live Photo convert. Yearly includes a 7-day free trial; Weekly and Monthly do not.',
         mood: 'light',
       };
     case 'post_onboarding':
     case 'onboarding':
     default:
       return {
-        title: 'Keep your buddy feeling light',
-        body: 'Yearly is highlighted, with a 7-day free trial when the store offers it. Monthly and Lifetime are here too.',
+        title: 'Unlock Klenzer Pro',
+        body: 'Weekly, Monthly, Yearly and Lifetime. Only Yearly includes a 7-day free trial when the store offers it.',
         mood: 'light',
       };
   }

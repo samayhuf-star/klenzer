@@ -3,7 +3,7 @@
   "nonRenewingSubscriptions": [],
   "products": [
     {
-      "displayPrice": "29.99",
+      "displayPrice": "39.99",
       "familyShareable": false,
       "internalID": "A11C0FEE-11FE-4B11-8E11-000000000001",
       "localizations": [
@@ -63,11 +63,7 @@
           "familyShareable": false,
           "groupNumber": 2,
           "internalID": "A11C0FEE-11FE-4B11-8E11-000000000003",
-          "introductoryOffer": {
-            "internalID": "A11C0FEE-11FE-4B11-8E11-000000000013",
-            "paymentMode": "free",
-            "subscriptionPeriod": "P1W"
-          },
+          "introductoryOffer": null,
           "localizations": [
             {
               "description": "Monthly access to Klenzer Pro.",
@@ -78,6 +74,28 @@
           "productID": "com.krosz.klenzer.monthly",
           "recurringSubscriptionPeriod": "P1M",
           "referenceName": "Monthly",
+          "subscriptionGroupID": "A11C0FEE-11FE-4B11-8E11-00000000GRP1",
+          "type": "RecurringSubscription",
+          "winBackOffers": []
+        },
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "2.99",
+          "familyShareable": false,
+          "groupNumber": 3,
+          "internalID": "A11C0FEE-11FE-4B11-8E11-000000000004",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "Weekly access to Klenzer Pro.",
+              "displayName": "Weekly",
+              "locale": "en_US"
+            }
+          ],
+          "productID": "com.krosz.klenzer.weekly",
+          "recurringSubscriptionPeriod": "P1W",
+          "referenceName": "Weekly",
           "subscriptionGroupID": "A11C0FEE-11FE-4B11-8E11-00000000GRP1",
           "type": "RecurringSubscription",
           "winBackOffers": []

@@ -1,6 +1,6 @@
 /** Store product catalog for the paywall. Data-driven so a new product ID can be added without layout changes. */
 
-export type PlanKind = 'yearly' | 'monthly' | 'lifetime';
+export type PlanKind = 'yearly' | 'monthly' | 'weekly' | 'lifetime';
 export type StoreProductType = 'in-app' | 'subs';
 
 export type ProductDef = {
@@ -13,13 +13,21 @@ export type ProductDef = {
   badge?: string;
 };
 
+/** USA fallback labels when StoreKit has not returned a localized price yet. */
+export const FALLBACK_DISPLAY_PRICES: Record<PlanKind, string> = {
+  weekly: '$2.99',
+  monthly: '$5.99',
+  yearly: '$29.99',
+  lifetime: '$39.99',
+};
+
 export const PRODUCT_CATALOG: ProductDef[] = [
   {
     id: 'com.krosz.klenzer.yearly',
     kind: 'yearly',
     type: 'subs',
     title: 'Annual',
-    hint: 'Lowest price per week.',
+    hint: '7-day free trial, then billed yearly. Cancel any time.',
     badge: 'Best value',
   },
   {
@@ -27,6 +35,13 @@ export const PRODUCT_CATALOG: ProductDef[] = [
     kind: 'monthly',
     type: 'subs',
     title: 'Monthly',
+    hint: 'Cancel any time.',
+  },
+  {
+    id: 'com.krosz.klenzer.weekly',
+    kind: 'weekly',
+    type: 'subs',
+    title: 'Weekly',
     hint: 'Cancel any time.',
   },
   {

@@ -32,9 +32,14 @@ const ACCOUNT = Platform.OS === 'ios' ? 'Apple ID' : 'Google account';
 export default function Paywall() {
   const insets = useSafeAreaInsets();
   const { height, width } = useWindowDimensions();
-  const { placement: raw } = useLocalSearchParams<{ placement?: string }>();
-  const placement = raw || 'post_onboarding';
-  const { result, completeUnlock, clearPaywallPending, clearFirstLaunchPaywall } = useStore();
+  const { placement: raw, screen_index: screenIndexRaw, return_slide: returnSlideRaw } = useLocalSearchParams<{
+    placement?: string;
+    screen_index?: string;
+    return_slide?: string;
+  }>();
+  const placement = raw || 'settings';
+  const { result, completeUnlock, onboarded, finishOnboarding } = useStore();
+  const inOnboarding = placement === 'onboarding_step' || placement === 'onboarding_final';
   const reclaim = reclaimableBytes(result);
   const reclaimLabel = reclaim > 0 ? formatBytes(reclaim) : null;
   const copy = paywallCopy(placement, reclaimLabel);
@@ -47,8 +52,8 @@ export default function Paywall() {
   const sheepSize = Math.min(168, Math.max(112, width * 0.38), compact ? 124 : 168);
 
   useEffect(() => {
-    trackPaywallView(placement).catch(() => {});
-  }, [placement]);
+    trackPaywallView(placement, screenIndexRaw).catch(() => {});
+  }, [placement, screenIndexRaw]);
 
   useEffect(() => {
     let alive = true;
@@ -80,12 +85,16 @@ export default function Paywall() {
 
   const leave = () => {
     if (!canDismiss) return;
-    if (placement === 'first_launch') {
-      clearFirstLaunchPaywall();
-      router.replace('/onboarding');
+    if (placement === 'onboarding_step') {
+      const slide = (returnSlideRaw ?? '').trim() || '0';
+      router.replace({ pathname: '/onboarding', params: { slide } });
       return;
     }
-    clearPaywallPending();
+    if (placement === 'onboarding_final') {
+      finishOnboarding();
+      router.replace('/');
+      return;
+    }
     if (!router.canGoBack()) router.replace('/');
     else router.back();
   };
@@ -97,7 +106,7 @@ export default function Paywall() {
     setBusy(false);
     if (r === 'purchased') {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-      clearPaywallPending();
+      if (!onboarded && inOnboarding) finishOnboarding();
       completeUnlock();
     } else if (r === 'pending') {
       Alert.alert('Purchase pending', 'This purchase is waiting for approval. Klenzer will unlock once it is confirmed.');
@@ -113,7 +122,7 @@ export default function Paywall() {
     setBusy(false);
     if (r === 'restored') {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-      clearPaywallPending();
+      if (!onboarded && inOnboarding) finishOnboarding();
       completeUnlock();
     } else if (r === 'none') {
       Alert.alert('Nothing to restore', `No previous Klenzer purchase was found on this ${ACCOUNT}.`);
@@ -168,7 +177,7 @@ export default function Paywall() {
                   haptic={false}
                   accessibilityRole="button"
                   accessibilityState={{ checked: on }}
-                  accessibilityLabel={`${planTitle(plan.kind, plan.title)}, ${displayPrice(plan.price)}`}
+                  accessibilityLabel={`${planTitle(plan.kind, plan.title)}, ${displayPrice(plan.price, plan.kind)}`}
                   style={[styles.plan, on && styles.planOn]}>
                   <View style={{ flex: 1, gap: 3 }}>
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -178,7 +187,7 @@ export default function Paywall() {
                     </View>
                     <Text style={styles.planHint}>{trial ? '7 days free, then the store price. Cancel any time.' : plan.hint}</Text>
                   </View>
-                  <Text style={styles.price}>{displayPrice(plan.price)}</Text>
+                  <Text style={styles.price}>{displayPrice(plan.price, plan.kind)}</Text>
                 </PressableScale>
               );
             })}

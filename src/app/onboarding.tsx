@@ -1,5 +1,6 @@
-import { useRef, useState } from 'react';
-import { FlatList, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { useCallback, useMemo, useRef, useState } from 'react';
+import { FlatList, NativeScrollEvent, NativeSyntheticEvent, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import Animated, { Extrapolation, interpolate, SharedValue, useAnimatedScrollHandler, useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button } from '../components/Button';
@@ -12,15 +13,55 @@ import { colors, fonts } from '../theme';
 export default function Onboarding() {
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const { finishOnboarding } = useStore();
+  const { isPro, finishOnboarding } = useStore();
+  const { slide: slideRaw } = useLocalSearchParams<{ slide?: string }>();
   const x = useSharedValue(0);
   const [i, setI] = useState(0);
   const list = useRef<FlatList<(typeof ONBOARDING_SLIDES)[number]>>(null);
   const onScroll = useAnimatedScrollHandler((e) => {
     x.value = e.contentOffset.x;
   });
-  const last = i === ONBOARDING_SLIDES.length - 1;
   const sheep = Math.min(210, Math.max(140, width * 0.52), height < 700 ? 150 : 210);
+  const last = i === ONBOARDING_SLIDES.length - 1;
+
+  const resumeIndex = useMemo(() => {
+    const idx = Number(slideRaw);
+    if (Number.isFinite(idx) && idx >= 0 && idx < ONBOARDING_SLIDES.length) return idx;
+    return null;
+  }, [slideRaw]);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (resumeIndex == null) return;
+      setI(resumeIndex);
+      requestAnimationFrame(() => {
+        list.current?.scrollToIndex({ index: resumeIndex, animated: false });
+      });
+    }, [resumeIndex]),
+  );
+
+  const openPaywall = (screenIndex: number) => {
+    const onLast = screenIndex === ONBOARDING_SLIDES.length - 1;
+    if (isPro) {
+      if (onLast) {
+        finishOnboarding();
+        router.replace('/');
+        return;
+      }
+      list.current?.scrollToIndex({ index: screenIndex + 1, animated: true });
+      setI(screenIndex + 1);
+      return;
+    }
+    const placement = onLast ? 'onboarding_final' : 'onboarding_step';
+    router.push({
+      pathname: '/paywall',
+      params: {
+        placement,
+        screen_index: String(screenIndex),
+        return_slide: onLast ? '' : String(screenIndex + 1),
+      },
+    });
+  };
 
   return (
     <PastelScreen>
@@ -30,12 +71,13 @@ export default function Onboarding() {
           data={ONBOARDING_SLIDES}
           horizontal
           pagingEnabled
+          getItemLayout={(_, index) => ({ length: width, offset: width * index, index })}
           showsHorizontalScrollIndicator={false}
           keyExtractor={(s) => s.title}
           onScroll={onScroll}
           scrollEventThrottle={16}
-          onMomentumScrollEnd={(e) => setI(Math.round(e.nativeEvent.contentOffset.x / width))}
-          renderItem={({ item, index }) => (
+          onMomentumScrollEnd={(e: NativeSyntheticEvent<NativeScrollEvent>) => setI(Math.round(e.nativeEvent.contentOffset.x / width))}
+          renderItem={({ item }) => (
             <View style={{ width, paddingHorizontal: 28, alignItems: 'center', justifyContent: 'center' }}>
               <Sheep mood={item.mood} size={sheep} />
               <Text style={styles.title}>{item.title}</Text>
@@ -49,10 +91,7 @@ export default function Onboarding() {
           ))}
         </View>
         <View style={styles.cta}>
-          <Button
-            label={last ? 'Get started' : 'Continue'}
-            onPress={() => (last ? finishOnboarding() : list.current?.scrollToIndex({ index: i + 1, animated: true }))}
-          />
+          <Button label={last ? 'Get started' : 'Continue'} onPress={() => openPaywall(i)} />
         </View>
       </View>
     </PastelScreen>

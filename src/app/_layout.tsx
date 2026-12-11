@@ -1,6 +1,6 @@
 import { Fraunces_700Bold } from '@expo-google-fonts/fraunces';
 import { Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold, useFonts } from '@expo-google-fonts/inter';
-import { router, Stack, usePathname } from 'expo-router';
+import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useState } from 'react';
@@ -15,28 +15,6 @@ import { colors } from '../theme';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
-function FirstLaunchPaywallGate() {
-  const { ready, onboarded, firstLaunchPaywall, isPro } = useStore();
-  const path = usePathname();
-  useEffect(() => {
-    if (!ready || onboarded || isPro || !firstLaunchPaywall) return;
-    if (path === '/paywall') return;
-    router.replace({ pathname: '/paywall', params: { placement: 'first_launch' } });
-  }, [ready, onboarded, firstLaunchPaywall, isPro, path]);
-  return null;
-}
-
-function PostOnboardingPaywallGate() {
-  const { ready, onboarded, paywallPending, isPro } = useStore();
-  const path = usePathname();
-  useEffect(() => {
-    if (!ready || !onboarded || !paywallPending || isPro) return;
-    if (path === '/paywall') return;
-    router.replace({ pathname: '/paywall', params: { placement: 'post_onboarding' } });
-  }, [ready, onboarded, paywallPending, isPro, path]);
-  return null;
-}
-
 function Shell() {
   const { ready, onboarded } = useStore();
   const [fontsLoaded, fontError] = useFonts({ Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold, Fraunces_700Bold });
@@ -48,8 +26,6 @@ function Shell() {
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
       <StatusBar style="dark" />
       <AnalyticsNavigation />
-      <FirstLaunchPaywallGate />
-      <PostOnboardingPaywallGate />
       {loaded && ready && (
         <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: 'transparent' }, animation: 'slide_from_right' }}>
           <Stack.Protected guard={!onboarded}>

@@ -1,7 +1,8 @@
 import { formatBytes } from './format';
 import { consumeAllowance, dailyLimitReached, decideGate, FREE_DAILY_ACTIONS, freshAllowance, remainingFree } from './gating';
 import { mascotHook, mascotMood, STORAGE_HEAVY_MIN, STORAGE_LIGHT_MAX } from './mascot';
-import { DAILY_LIMIT_TITLE, GO_UNLIMITED, HOME_BANNER_TITLE, MAYBE_LATER, PAYWALL_PLACEMENTS, paywallCanDismiss, paywallCopy, plansForPaywall, postScanHeadline, PRESERVED_PRODUCT_IDS, purchaseCta, showStorageBanner, speechLine, TRIAL_CTA } from './paywall';
+import { FALLBACK_DISPLAY_PRICES } from './products';
+import { DAILY_LIMIT_TITLE, GO_UNLIMITED, HOME_BANNER_TITLE, MAYBE_LATER, PAYWALL_PLACEMENTS, displayPrice, paywallCanDismiss, paywallCopy, plansForPaywall, postScanHeadline, PRESERVED_PRODUCT_IDS, purchaseCta, showStorageBanner, speechLine, TRIAL_CTA } from './paywall';
 import { CARE_BODY, CARE_TITLE } from './home-dashboard';
 import { ONBOARDING_SLIDES } from './onboarding-copy';
 import { PRIVACY_SECTIONS } from './privacy';
@@ -79,8 +80,14 @@ describe('paywall placements and product ids', () => {
     expect(PRESERVED_PRODUCT_IDS).toEqual([
       'com.krosz.klenzer.yearly',
       'com.krosz.klenzer.monthly',
+      'com.krosz.klenzer.weekly',
       'com.krosz.klenzer.lifetime',
     ]);
+  });
+
+  it('shows 8–10 onboarding slides', () => {
+    expect(ONBOARDING_SLIDES.length).toBeGreaterThanOrEqual(8);
+    expect(ONBOARDING_SLIDES.length).toBeLessThanOrEqual(10);
   });
 
   it('defines all 6 placements', () => {
@@ -93,8 +100,9 @@ describe('paywall placements and product ids', () => {
       'settings',
     ]);
     expect(PAYWALL_PLACEMENTS.find((p) => p.id === 'onboarding')).toMatchObject({ cta: TRIAL_CTA, secondary: MAYBE_LATER });
-    expect(paywallCanDismiss('post_onboarding')).toBe(false);
-    expect(paywallCanDismiss('first_launch')).toBe(true);
+    expect(paywallCanDismiss('post_onboarding')).toBe(true);
+    expect(paywallCanDismiss('onboarding_step')).toBe(true);
+    expect(paywallCanDismiss('onboarding_final')).toBe(true);
     expect(paywallCanDismiss('daily-limit')).toBe(true);
     expect(paywallCanDismiss('settings')).toBe(true);
     expect(DAILY_LIMIT_TITLE).toBe('Your storage buddy needs a break');
@@ -106,12 +114,16 @@ describe('paywall placements and product ids', () => {
   it('highlights a yearly trial and keeps lifetime plus any extra package', () => {
     expect(purchaseCta({ kind: 'yearly', trialDays: 7, title: 'Annual' })).toBe('Start 7-day free trial');
     expect(purchaseCta({ kind: 'lifetime', trialDays: null, title: 'Lifetime' })).toBe('Get Lifetime');
+    expect(purchaseCta({ kind: 'weekly', trialDays: null, title: 'Weekly' })).toBe('Continue with Weekly');
     const ordered = plansForPaywall([
       { kind: 'lifetime', id: 'com.krosz.klenzer.lifetime' },
+      { kind: 'weekly', id: 'com.krosz.klenzer.weekly' },
       { kind: 'monthly', id: 'com.krosz.klenzer.monthly' },
       { kind: 'yearly', id: 'com.krosz.klenzer.yearly' },
     ]);
-    expect(ordered.map((p) => p.kind)).toEqual(['yearly', 'monthly', 'lifetime']);
+    expect(ordered.map((p) => p.kind)).toEqual(['yearly', 'monthly', 'weekly', 'lifetime']);
+    expect(displayPrice(null, 'weekly')).toBe(FALLBACK_DISPLAY_PRICES.weekly);
+    expect(displayPrice(null, 'lifetime')).toBe(FALLBACK_DISPLAY_PRICES.lifetime);
     expect(postScanHeadline(formatBytes(2.4e9))).toBe('2.4 GB ready to free');
     expect(paywallCopy('post-scan', '2.4 GB').title).toBe('2.4 GB ready to free');
     expect(paywallCopy('daily-limit', null).title).toBe(DAILY_LIMIT_TITLE);
