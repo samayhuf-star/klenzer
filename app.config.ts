@@ -50,7 +50,7 @@ const config: ExpoConfig = {
   backgroundColor: '#F6E9FF',
   ios: {
     bundleIdentifier: 'com.krosz.klenzer',
-    buildNumber: '30',
+    buildNumber: '31',
     supportsTablet: false,
     ...(firebase.ios ? { googleServicesFile: firebase.ios } : {}),
     infoPlist: {
@@ -83,7 +83,7 @@ const config: ExpoConfig = {
   },
   android: {
     package: 'com.krosz.klenzer',
-    versionCode: 30,
+    versionCode: 31,
     ...(firebase.android ? { googleServicesFile: firebase.android } : {}),
     adaptiveIcon: {
       backgroundImage: './assets/android-icon-background.png',
@@ -156,6 +156,7 @@ const config: ExpoConfig = {
       },
     ],
     'expo-web-browser',
+    'expo-iap',
     ...firebasePlugins,
   ],
   experiments: {

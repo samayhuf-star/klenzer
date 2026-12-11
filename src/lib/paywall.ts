@@ -10,9 +10,9 @@ export const HOME_BANNER_TITLE = 'Unlock Pro to lighten the load';
 export const DAILY_LIMIT_TITLE = 'Your storage buddy needs a break';
 export const GO_UNLIMITED = 'Go Unlimited';
 
-/** Post-onboarding is the only placement that cannot be skipped. */
+/** Post-onboarding paywall cannot be skipped; first launch can. */
 export function paywallCanDismiss(placement: string): boolean {
-  return placement !== 'onboarding';
+  return placement !== 'post_onboarding' && placement !== 'onboarding';
 }
 
 export const PAYWALL_PLACEMENTS = [
@@ -26,7 +26,7 @@ export const PAYWALL_PLACEMENTS = [
 
 export type PlacementId = (typeof PAYWALL_PLACEMENTS)[number]['id'];
 
-const ORDER: PlanKind[] = ['yearly', 'monthly', 'weekly', 'lifetime', 'extra'];
+const ORDER: PlanKind[] = ['yearly', 'monthly', 'lifetime'];
 
 export function displayPrice(price: string | null | undefined): string {
   const trimmed = (price ?? '').trim();
@@ -110,11 +110,18 @@ export function paywallCopy(placement: string, reclaimLabel: string | null): Pay
         body: 'Pro keeps the still and removes the motion clip, after you confirm. Yearly includes a 7-day free trial when the store offers it.',
         mood: 'calm',
       };
+    case 'first_launch':
+      return {
+        title: 'Unlock unlimited cleanups',
+        body: 'Yearly is highlighted, with a 7-day free trial when the store offers it. Monthly and Lifetime are here too. You can skip for now and meet your buddy first.',
+        mood: 'light',
+      };
+    case 'post_onboarding':
     case 'onboarding':
     default:
       return {
         title: 'Keep your buddy feeling light',
-        body: 'Yearly is highlighted, with a 7-day free trial when the store offers it. Monthly, Weekly and Lifetime are here too.',
+        body: 'Yearly is highlighted, with a 7-day free trial when the store offers it. Monthly and Lifetime are here too.',
         mood: 'light',
       };
   }

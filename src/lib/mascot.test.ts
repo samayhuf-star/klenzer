@@ -2,7 +2,6 @@ import { formatBytes } from './format';
 import { consumeAllowance, dailyLimitReached, decideGate, FREE_DAILY_ACTIONS, freshAllowance, remainingFree } from './gating';
 import { mascotHook, mascotMood, STORAGE_HEAVY_MIN, STORAGE_LIGHT_MAX } from './mascot';
 import { DAILY_LIMIT_TITLE, GO_UNLIMITED, HOME_BANNER_TITLE, MAYBE_LATER, PAYWALL_PLACEMENTS, paywallCanDismiss, paywallCopy, plansForPaywall, postScanHeadline, PRESERVED_PRODUCT_IDS, purchaseCta, showStorageBanner, speechLine, TRIAL_CTA } from './paywall';
-import { RC_ENTITLEMENT } from './config';
 import { CARE_BODY, CARE_TITLE } from './home-dashboard';
 import { ONBOARDING_SLIDES } from './onboarding-copy';
 import { PRIVACY_SECTIONS } from './privacy';
@@ -80,10 +79,8 @@ describe('paywall placements and product ids', () => {
     expect(PRESERVED_PRODUCT_IDS).toEqual([
       'com.krosz.klenzer.yearly',
       'com.krosz.klenzer.monthly',
-      'com.krosz.klenzer.weekly',
       'com.krosz.klenzer.lifetime',
     ]);
-    expect(RC_ENTITLEMENT).toBe('klenzer_pro');
   });
 
   it('defines all 6 placements', () => {
@@ -96,7 +93,8 @@ describe('paywall placements and product ids', () => {
       'settings',
     ]);
     expect(PAYWALL_PLACEMENTS.find((p) => p.id === 'onboarding')).toMatchObject({ cta: TRIAL_CTA, secondary: MAYBE_LATER });
-    expect(paywallCanDismiss('onboarding')).toBe(false);
+    expect(paywallCanDismiss('post_onboarding')).toBe(false);
+    expect(paywallCanDismiss('first_launch')).toBe(true);
     expect(paywallCanDismiss('daily-limit')).toBe(true);
     expect(paywallCanDismiss('settings')).toBe(true);
     expect(DAILY_LIMIT_TITLE).toBe('Your storage buddy needs a break');
@@ -110,11 +108,10 @@ describe('paywall placements and product ids', () => {
     expect(purchaseCta({ kind: 'lifetime', trialDays: null, title: 'Lifetime' })).toBe('Get Lifetime');
     const ordered = plansForPaywall([
       { kind: 'lifetime', id: 'com.krosz.klenzer.lifetime' },
-      { kind: 'extra', id: 'com.krosz.klenzer.extra' },
       { kind: 'monthly', id: 'com.krosz.klenzer.monthly' },
       { kind: 'yearly', id: 'com.krosz.klenzer.yearly' },
     ]);
-    expect(ordered.map((p) => p.kind)).toEqual(['yearly', 'monthly', 'lifetime', 'extra']);
+    expect(ordered.map((p) => p.kind)).toEqual(['yearly', 'monthly', 'lifetime']);
     expect(postScanHeadline(formatBytes(2.4e9))).toBe('2.4 GB ready to free');
     expect(paywallCopy('post-scan', '2.4 GB').title).toBe('2.4 GB ready to free');
     expect(paywallCopy('daily-limit', null).title).toBe(DAILY_LIMIT_TITLE);
@@ -135,13 +132,13 @@ describe('paywall placements and product ids', () => {
     expect(speechLine({ isPro: true, mood: 'heavy', limitReached: true, hasScan: true, showingPostScan: false, dismissed: [] })).toBeNull();
   });
 
-  it('keeps purchase and restore on the RevenueCat path', () => {
+  it('uses native StoreKit via expo-iap for purchases', () => {
     const src = fs.readFileSync(path.join(__dirname, 'purchases.ts'), 'utf8');
     expect(src).toContain('export async function buy');
     expect(src).toContain('export async function restore');
-    expect(src).toContain('Purchases.purchasePackage');
-    expect(src).toContain('Purchases.restorePurchases');
-    expect(src).toContain('RC_ENTITLEMENT');
+    expect(src).toContain('expo-iap');
+    expect(src).toContain('requestPurchase');
+    expect(src).not.toContain('react-native-purchases');
     expect(src).not.toContain('com.krosz.klenzer.yearly.v2');
   });
 });

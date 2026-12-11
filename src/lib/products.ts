@@ -1,6 +1,6 @@
-/** Store product catalog. Data-driven so a new product ID can be added without changing the paywall layout. */
+/** Store product catalog for the paywall. Data-driven so a new product ID can be added without layout changes. */
 
-export type PlanKind = 'yearly' | 'monthly' | 'weekly' | 'lifetime' | 'extra';
+export type PlanKind = 'yearly' | 'monthly' | 'lifetime';
 export type StoreProductType = 'in-app' | 'subs';
 
 export type ProductDef = {
@@ -27,13 +27,6 @@ export const PRODUCT_CATALOG: ProductDef[] = [
     kind: 'monthly',
     type: 'subs',
     title: 'Monthly',
-    hint: 'Cancel any time.',
-  },
-  {
-    id: 'com.krosz.klenzer.weekly',
-    kind: 'weekly',
-    type: 'subs',
-    title: 'Weekly',
     hint: 'Cancel any time.',
   },
   {

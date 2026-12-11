@@ -15,14 +15,25 @@ import { colors } from '../theme';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
-function PaywallGate() {
-  const { ready, onboarded, paywallPending } = useStore();
+function FirstLaunchPaywallGate() {
+  const { ready, onboarded, firstLaunchPaywall, isPro } = useStore();
   const path = usePathname();
   useEffect(() => {
-    if (!ready || !onboarded || !paywallPending) return;
+    if (!ready || onboarded || isPro || !firstLaunchPaywall) return;
     if (path === '/paywall') return;
-    router.replace({ pathname: '/paywall', params: { placement: 'onboarding' } });
-  }, [ready, onboarded, paywallPending, path]);
+    router.replace({ pathname: '/paywall', params: { placement: 'first_launch' } });
+  }, [ready, onboarded, firstLaunchPaywall, isPro, path]);
+  return null;
+}
+
+function PostOnboardingPaywallGate() {
+  const { ready, onboarded, paywallPending, isPro } = useStore();
+  const path = usePathname();
+  useEffect(() => {
+    if (!ready || !onboarded || !paywallPending || isPro) return;
+    if (path === '/paywall') return;
+    router.replace({ pathname: '/paywall', params: { placement: 'post_onboarding' } });
+  }, [ready, onboarded, paywallPending, isPro, path]);
   return null;
 }
 
@@ -37,11 +48,13 @@ function Shell() {
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
       <StatusBar style="dark" />
       <AnalyticsNavigation />
-      <PaywallGate />
+      <FirstLaunchPaywallGate />
+      <PostOnboardingPaywallGate />
       {loaded && ready && (
         <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: 'transparent' }, animation: 'slide_from_right' }}>
           <Stack.Protected guard={!onboarded}>
             <Stack.Screen name="onboarding" options={{ animation: 'fade' }} />
+            <Stack.Screen name="paywall" options={{ animation: 'fade', gestureEnabled: false }} />
           </Stack.Protected>
           <Stack.Protected guard={onboarded}>
             <Stack.Screen name="index" />

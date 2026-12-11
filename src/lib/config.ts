@@ -6,9 +6,6 @@ export const SUPPORT_URL = 'https://klenzer.online/support/';
 export const APP_NAME = 'Ai Klenzer - Phone Storage Cleaner';
 export const APP_SHORT_NAME = 'Klenzer';
 
-/** RevenueCat entitlement that unlocks Pro (unlimited cleanups and Live Photo convert). */
-export const RC_ENTITLEMENT = 'klenzer_pro';
-
 /**
  * Public OneSignal App ID (not a secret). Used when `EXPO_PUBLIC_ONESIGNAL_APP_ID`
  * and `extra.oneSignalAppId` are both unset, so local startup still initializes.

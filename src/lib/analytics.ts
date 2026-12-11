@@ -106,6 +106,26 @@ export async function trackPurchaseAttempt(productId: string): Promise<void> {
   }
 }
 
+export async function trackOnboardingComplete(): Promise<void> {
+  const api = await loadAnalyticsApi();
+  if (!api) return;
+  try {
+    await api.logEvent(analyticsOr(api), 'onboarding_complete', {});
+  } catch {
+    // no-op
+  }
+}
+
+export async function trackTrialStart(productId: string): Promise<void> {
+  const api = await loadAnalyticsApi();
+  if (!api) return;
+  try {
+    await api.logEvent(analyticsOr(api), 'trial_start', { product_id: productId });
+  } catch {
+    // no-op
+  }
+}
+
 export async function trackPurchaseSuccess(productId: string, price?: string, currency?: string): Promise<void> {
   const api = await loadAnalyticsApi();
   if (!api) return;
@@ -120,16 +140,16 @@ export async function trackPurchaseSuccess(productId: string, price?: string, cu
   }
 }
 
-export async function trackPurchaseFailure(params: PurchaseFailureParams): Promise<void> {
+export async function trackPurchaseFail(params: PurchaseFailureParams): Promise<void> {
   const api = await loadAnalyticsApi();
   if (api) {
     try {
-      await api.logEvent(analyticsOr(api), 'purchase_failure', params);
+      await api.logEvent(analyticsOr(api), 'purchase_fail', params);
     } catch {
       // no-op
     }
   }
-  await recordNonFatalError(new Error(`purchase_failure:${params.product_id}:${params.error_code}`), {
+  await recordNonFatalError(new Error(`purchase_fail:${params.product_id}:${params.error_code}`), {
     phase: 'purchase',
     product_id: params.product_id,
     error_code: params.error_code,

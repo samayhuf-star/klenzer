@@ -11,9 +11,17 @@ import { PressableScale } from '../components/PressableScale';
 import { Sheep } from '../components/Sheep';
 import { PRIVACY_URL, TERMS_URL } from '../lib/config';
 import { formatBytes } from '../lib/format';
-import { MAYBE_LATER, paywallCanDismiss, paywallCopy, plansForPaywall, purchaseCta, TRIAL_CTA, displayPrice, planTitle } from '../lib/paywall';
+import {
+  MAYBE_LATER,
+  paywallCanDismiss,
+  paywallCopy,
+  plansForPaywall,
+  purchaseCta,
+  displayPrice,
+  planTitle,
+} from '../lib/paywall';
 import { trackPaywallView } from '../lib/analytics';
-import { buy, loadPlans, PLANS_UNAVAILABLE_MESSAGE, restore, type PlansLoad } from '../lib/purchases';
+import { buy, loadPlans, PLANS_UNAVAILABLE_MESSAGE, restore, shellPlans, type PlansLoad } from '../lib/purchases';
 import { reclaimableBytes } from '../lib/reclaim';
 import { useStore } from '../lib/store';
 import { colors, fonts, radius, shadow } from '../theme';
@@ -25,15 +33,16 @@ export default function Paywall() {
   const insets = useSafeAreaInsets();
   const { height, width } = useWindowDimensions();
   const { placement: raw } = useLocalSearchParams<{ placement?: string }>();
-  const placement = raw || 'onboarding';
-  const { result, completeUnlock, clearPaywallPending } = useStore();
+  const placement = raw || 'post_onboarding';
+  const { result, completeUnlock, clearPaywallPending, clearFirstLaunchPaywall } = useStore();
   const reclaim = reclaimableBytes(result);
   const reclaimLabel = reclaim > 0 ? formatBytes(reclaim) : null;
   const copy = paywallCopy(placement, reclaimLabel);
-  const [offers, setOffers] = useState<PlansLoad | null>(null);
+  const [offers, setOffers] = useState<PlansLoad>(() => ({ plans: plansForPaywall(shellPlans()), error: null }));
   const [sel, setSel] = useState('com.krosz.klenzer.yearly');
   const [busy, setBusy] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const [loading, setLoading] = useState(true);
   const compact = height < 740;
   const sheepSize = Math.min(168, Math.max(112, width * 0.38), compact ? 124 : 168);
 
@@ -49,17 +58,19 @@ export default function Paywall() {
       setOffers({ ...loaded, plans });
       const yearly = plans.find((p) => p.kind === 'yearly');
       setSel(yearly?.id ?? plans[0]?.id ?? 'com.krosz.klenzer.yearly');
+      setLoading(false);
     });
     return () => {
       alive = false;
     };
   }, [attempt]);
 
-  const plans = offers?.plans ?? [];
+  const plans = offers.plans;
   const chosen = plans.find((p) => p.id === sel) ?? plans[0];
-  const loading = offers === null;
+  const storeReady = !!chosen?.storeProduct;
   const cta = purchaseCta(chosen ?? null);
   const canDismiss = paywallCanDismiss(placement);
+  const showStoreError = !loading && !!offers?.error;
 
   useEffect(() => {
     if (canDismiss) return;
@@ -69,6 +80,11 @@ export default function Paywall() {
 
   const leave = () => {
     if (!canDismiss) return;
+    if (placement === 'first_launch') {
+      clearFirstLaunchPaywall();
+      router.replace('/onboarding');
+      return;
+    }
     clearPaywallPending();
     if (!router.canGoBack()) router.replace('/');
     else router.back();
@@ -128,17 +144,19 @@ export default function Paywall() {
         <Text style={[styles.title, compact && { fontSize: 28, marginTop: 4 }]}>{copy.title}</Text>
         <Text style={styles.body}>{copy.body}</Text>
 
-        {loading ? (
+        {loading && (
           <View style={styles.loading}>
             <ActivityIndicator color={colors.blue} />
             <Text style={styles.loadingText}>Loading prices from the {STORE}…</Text>
           </View>
-        ) : plans.length === 0 ? (
-          <View style={styles.card}>
+        )}
+        {showStoreError && (
+          <View style={[styles.card, { marginTop: loading ? 8 : 18 }]}>
             <Text style={styles.error}>{offers?.error ?? PLANS_UNAVAILABLE_MESSAGE}</Text>
-            <Button label="Retry" onPress={() => { setOffers(null); setAttempt((n) => n + 1); }} />
+            <Button label="Retry" onPress={() => { setLoading(true); setAttempt((n) => n + 1); }} />
           </View>
-        ) : (
+        )}
+        {!loading && (
           <View style={{ gap: 10, marginTop: 16 }}>
             {plans.map((plan) => {
               const on = chosen?.id === plan.id;
@@ -171,7 +189,13 @@ export default function Paywall() {
         </Text>
       </ScrollView>
       <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 12) }]}>
-        <Button testID="paywall-cta" label={loading ? 'Loading prices' : plans.length ? cta : TRIAL_CTA} busy={busy} disabled={loading || !chosen} onPress={purchase} />
+        <Button
+          testID="paywall-cta"
+          label={loading ? 'Loading prices' : !storeReady ? 'Prices unavailable' : cta}
+          busy={busy}
+          disabled={loading || !chosen || !storeReady}
+          onPress={purchase}
+        />
         {canDismiss && <Button testID="paywall-later" variant="ghost" label={MAYBE_LATER} onPress={leave} />}
         <PressableScale onPress={doRestore} haptic={false} accessibilityLabel="Restore Purchases" style={styles.restore}>
           <Text style={styles.restoreText}>Restore Purchases</Text>
