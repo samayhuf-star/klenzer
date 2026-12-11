@@ -12,6 +12,7 @@ import { Sheep } from '../components/Sheep';
 import { PRIVACY_URL, TERMS_URL } from '../lib/config';
 import { formatBytes } from '../lib/format';
 import { MAYBE_LATER, paywallCanDismiss, paywallCopy, plansForPaywall, purchaseCta, TRIAL_CTA, displayPrice, planTitle } from '../lib/paywall';
+import { trackPaywallView } from '../lib/analytics';
 import { buy, loadPlans, PLANS_UNAVAILABLE_MESSAGE, restore, type PlansLoad } from '../lib/purchases';
 import { reclaimableBytes } from '../lib/reclaim';
 import { useStore } from '../lib/store';
@@ -35,6 +36,10 @@ export default function Paywall() {
   const [attempt, setAttempt] = useState(0);
   const compact = height < 740;
   const sheepSize = Math.min(168, Math.max(112, width * 0.38), compact ? 124 : 168);
+
+  useEffect(() => {
+    trackPaywallView(placement).catch(() => {});
+  }, [placement]);
 
   useEffect(() => {
     let alive = true;

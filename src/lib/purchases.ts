@@ -8,6 +8,12 @@ import Purchases, {
   type PurchasesPackage,
   type PurchasesStoreProduct,
 } from 'react-native-purchases';
+import {
+  trackProductsLoadFailed,
+  trackPurchaseAttempt,
+  trackPurchaseFailure,
+  trackPurchaseSuccess,
+} from './analytics';
 import { defaultPlanKind, PRODUCT_CATALOG, productIds, type PlanKind, type ProductDef } from './products';
 import { RC_ENTITLEMENT } from './config';
 import { DEMO } from './demo';
@@ -128,6 +134,14 @@ const isCancel = (e: unknown) => {
 };
 const isPending = (e: unknown) => (e as { code?: unknown } | null)?.code === PURCHASES_ERROR_CODE.PAYMENT_PENDING_ERROR;
 
+function purchaseErrorMeta(e: unknown): { code: string; message: string } {
+  const err = e as { code?: unknown; message?: string } | null;
+  return {
+    code: String(err?.code ?? 'unknown'),
+    message: String(err?.message ?? 'unknown'),
+  };
+}
+
 const DAYS: Record<string, number> = { DAY: 1, WEEK: 7, MONTH: 30, YEAR: 365 };
 function freeTrialDays(product: PurchasesStoreProduct | null): number | null {
   const intro = product?.introPrice;
@@ -188,7 +202,10 @@ export async function loadPlans(): Promise<PlansLoad> {
     extras = fetched.extras;
     if (byId.size || extras.length) break;
   }
-  if (!byId.size && !extras.length) return { plans: [], error: PLANS_UNAVAILABLE_MESSAGE };
+  if (!byId.size && !extras.length) {
+    trackProductsLoadFailed(PLANS_UNAVAILABLE_MESSAGE).catch(() => {});
+    return { plans: [], error: PLANS_UNAVAILABLE_MESSAGE };
+  }
 
   // Trial copy only for users StoreKit / Play says can still use the intro offer. Errors count as not eligible.
   const extraSubIds = extras.filter((row) => !!row.product.subscriptionPeriod).map((row) => row.product.identifier);
@@ -223,7 +240,11 @@ export async function loadPlans(): Promise<PlansLoad> {
       trialDays: days && ok ? days : null,
     });
   }
-  return plans.length ? { plans, error: null } : { plans: [], error: PLANS_UNAVAILABLE_MESSAGE };
+  if (!plans.length) {
+    trackProductsLoadFailed(PLANS_UNAVAILABLE_MESSAGE).catch(() => {});
+    return { plans: [], error: PLANS_UNAVAILABLE_MESSAGE };
+  }
+  return { plans, error: null };
 }
 
 export async function refreshEntitlements(): Promise<boolean> {
@@ -251,14 +272,27 @@ export function onEntitlementChange(cb: (isPro: boolean) => void): () => void {
 export async function buy(plan: Plan, replaceProductId?: string | null): Promise<BuyResult> {
   if (!configure() || !(plan.pkg || plan.product)) return 'error';
   const change = Platform.OS === 'android' && replaceProductId ? { oldProductIdentifier: replaceProductId } : null;
+  trackPurchaseAttempt(plan.id).catch(() => {});
   try {
     const { customerInfo } = plan.pkg ? await Purchases.purchasePackage(plan.pkg, null, change) : await Purchases.purchaseStoreProduct(plan.product as PurchasesStoreProduct, change);
     emitPro(customerInfo);
-    return hasPro(customerInfo) ? 'purchased' : 'error';
+    if (hasPro(customerInfo)) {
+      trackPurchaseSuccess(plan.id, plan.price, plan.product?.currencyCode ?? undefined).catch(() => {});
+      return 'purchased';
+    }
+    const meta = purchaseErrorMeta({ code: 'no_entitlement', message: 'Pro not active after purchase' });
+    trackPurchaseFailure({ product_id: plan.id, error_code: meta.code, error_message: meta.message, cancelled: false }).catch(() => {});
+    return 'error';
   } catch (e) {
-    if (isCancel(e)) return 'cancelled';
+    if (isCancel(e)) {
+      const meta = purchaseErrorMeta(e);
+      trackPurchaseFailure({ product_id: plan.id, error_code: meta.code, error_message: meta.message, cancelled: true }).catch(() => {});
+      return 'cancelled';
+    }
     if (isPending(e)) return 'pending';
     logErr('purchase', e);
+    const meta = purchaseErrorMeta(e);
+    trackPurchaseFailure({ product_id: plan.id, error_code: meta.code, error_message: meta.message, cancelled: false }).catch(() => {});
     return 'error';
   }
 }

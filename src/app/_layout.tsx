@@ -6,7 +6,9 @@ import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { AnalyticsNavigation } from '../components/AnalyticsNavigation';
 import { AnimatedSplash } from '../components/AnimatedSplash';
+import { initFirebaseTelemetry } from '../lib/analytics';
 import { initOneSignal } from '../lib/push';
 import { StoreProvider, useStore } from '../lib/store';
 import { colors } from '../theme';
@@ -34,6 +36,7 @@ function Shell() {
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
       <StatusBar style="dark" />
+      <AnalyticsNavigation />
       <PaywallGate />
       {loaded && ready && (
         <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: 'transparent' }, animation: 'slide_from_right' }}>
@@ -60,6 +63,7 @@ function Shell() {
 export default function RootLayout() {
   useEffect(() => {
     initOneSignal();
+    initFirebaseTelemetry().catch(() => {});
   }, []);
 
   return (
