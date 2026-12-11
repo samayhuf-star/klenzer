@@ -74,6 +74,12 @@ export default function Settings() {
         </View>
         <View style={styles.card}>
           <Row icon="lock-closed-outline" label="Your photos stay on this device" />
+          <View style={styles.noteRow}>
+            <Ionicons name="analytics-outline" size={22} color={colors.blue} />
+            <Text style={styles.noteText}>
+              Klenzer collects anonymous usage analytics and crash reports to improve the app. Your photos are never uploaded.
+            </Text>
+          </View>
         </View>
         <Text style={styles.ver}>Klenzer {Application.nativeApplicationVersion} ({Application.nativeBuildVersion})</Text>
       </ScrollView>
@@ -106,4 +112,6 @@ const styles = StyleSheet.create({
   label: { flex: 1, fontFamily: fonts.semi, fontSize: 16, color: colors.ink },
   value: { fontFamily: fonts.medium, fontSize: 15, color: colors.ink3 },
   ver: { fontFamily: fonts.medium, fontSize: 13, color: colors.ink3, textAlign: 'center', marginTop: 8 },
+  noteRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 14, paddingVertical: 16, paddingHorizontal: 18 },
+  noteText: { flex: 1, fontFamily: fonts.body, fontSize: 14, lineHeight: 20, color: colors.ink2 },
 });

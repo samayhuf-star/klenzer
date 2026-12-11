@@ -1,6 +1,6 @@
-/** Store product catalog. Data-driven so a new product ID can be added without changing the paywall layout. */
+/** Store product catalog for the paywall. Data-driven so a new product ID can be added without layout changes. */
 
-export type PlanKind = 'yearly' | 'monthly' | 'weekly' | 'lifetime' | 'extra';
+export type PlanKind = 'yearly' | 'monthly' | 'weekly' | 'lifetime';
 export type StoreProductType = 'in-app' | 'subs';
 
 export type ProductDef = {
@@ -13,13 +13,23 @@ export type ProductDef = {
   badge?: string;
 };
 
+/** USA fallback labels when StoreKit has not returned a localized price yet. */
+export const LIFETIME_PRODUCT_ID = 'com.krosz.klenzer.lifetime';
+
+export const FALLBACK_DISPLAY_PRICES: Record<PlanKind, string> = {
+  weekly: '$2.99',
+  monthly: '$5.99',
+  yearly: '$29.99',
+  lifetime: '$39.99',
+};
+
 export const PRODUCT_CATALOG: ProductDef[] = [
   {
     id: 'com.krosz.klenzer.yearly',
     kind: 'yearly',
     type: 'subs',
     title: 'Annual',
-    hint: 'Lowest price per week.',
+    hint: '7-day free trial, then billed yearly. Cancel any time.',
     badge: 'Best value',
   },
   {
@@ -37,11 +47,11 @@ export const PRODUCT_CATALOG: ProductDef[] = [
     hint: 'Cancel any time.',
   },
   {
-    id: 'com.krosz.klenzer.lifetime',
+    id: LIFETIME_PRODUCT_ID,
     kind: 'lifetime',
     type: 'in-app',
     title: 'Lifetime',
-    hint: 'Pay once, clean forever. No trial.',
+    hint: '7 days free, then $39.99 one-time.',
   },
 ];
 

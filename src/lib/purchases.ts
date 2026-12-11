@@ -1,34 +1,56 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import type { Product, ProductSubscription, ProductSubscriptionIOS } from 'expo-iap';
+import {
+  ErrorCode,
+  fetchProducts,
+  finishTransaction,
+  getAvailablePurchases,
+  hasActiveSubscriptions,
+  initConnection,
+  isEligibleForIntroOfferIOS,
+  purchaseErrorListener,
+  purchaseUpdatedListener,
+  requestPurchase,
+  restorePurchases,
+} from 'expo-iap';
 import { Linking, Platform } from 'react-native';
-import Purchases, {
-  CustomerInfo,
-  INTRO_ELIGIBILITY_STATUS,
-  LOG_LEVEL,
-  PURCHASES_ERROR_CODE,
-  type PurchasesPackage,
-  type PurchasesStoreProduct,
-} from 'react-native-purchases';
-import { defaultPlanKind, PRODUCT_CATALOG, productIds, type PlanKind, type ProductDef } from './products';
-import { RC_ENTITLEMENT } from './config';
+import {
+  trackProductsLoadFailed,
+  trackPurchaseAttempt,
+  trackPurchaseFail,
+  trackPurchaseSuccess,
+  trackTrialStart,
+} from './analytics';
 import { DEMO } from './demo';
+import {
+  isLifetimeAppTrialActive,
+  LIFETIME_APP_TRIAL_DAYS,
+  lifetimeAppTrialWasStarted,
+  startLifetimeAppTrial,
+} from './lifetime-trial';
+import { defaultPlanKind, FALLBACK_DISPLAY_PRICES, LIFETIME_PRODUCT_ID, PRODUCT_CATALOG, productIds, type PlanKind, type ProductDef } from './products';
 
 /**
- * RevenueCat is the only purchase layer. Prices, trials and receipts come from RevenueCat and the store.
- * The public SDK key is not a secret; it is set per platform in eas.json.
+ * Native StoreKit 2 / Play Billing via expo-iap (OpenIAP).
+ * Prices and trials always come from the store — never hardcoded in production UI.
  */
 const LOG = '[klenzer-purchases]';
-const RC_KEY = Platform.OS === 'ios' ? process.env.EXPO_PUBLIC_RC_IOS_KEY : process.env.EXPO_PUBLIC_RC_ANDROID_KEY;
+const SUB_IDS = productIds('subs');
+const INAPP_IDS = productIds('in-app');
 
 export type { PlanKind };
 export { defaultPlanKind, PRODUCT_CATALOG };
 
+export type StoreProduct = Product | ProductSubscription;
+
 export type Plan = ProductDef & {
-  price: string;
-  product: PurchasesStoreProduct | null;
-  /** Set when the offering returned a package; otherwise the product is bought directly. */
-  pkg: PurchasesPackage | null;
-  /** Set only when the store reports a free trial AND this user is eligible. Lifetime is always null. */
+  /** Localized price from the store; null until the store responds. */
+  price: string | null;
+  storeProduct: StoreProduct | null;
+  /** Yearly only: StoreKit intro free trial when eligible. */
   trialDays: number | null;
+  /** Lifetime only: app-side trial before the one-time purchase (Secure Store). */
+  appTrialDays: number | null;
+  currencyCode: string | null;
 };
 
 export type BuyResult = 'purchased' | 'cancelled' | 'pending' | 'error';
@@ -36,14 +58,12 @@ export type PlansLoad = { plans: Plan[]; error: string | null };
 export type RestoreResult = 'restored' | 'none' | 'cancelled' | 'error';
 
 const STORE_NAME = Platform.OS === 'ios' ? 'App Store' : 'Google Play';
-/** One friendly line for the paywall. Never a raw store error. */
 export const PLANS_UNAVAILABLE_MESSAGE = `We couldn’t reach the ${STORE_NAME} just now. Check your connection, then tap Retry.`;
 
 const entitlementListeners = new Set<(isPro: boolean) => void>();
-let configured = false;
-let listening = false;
+let connected = false;
+let listenersBound = false;
 
-/** Small diagnostics for the support screen. Never contains secrets. */
 export type StoreDebug = { platform: string; configured: boolean; lastError: string | null };
 const debug: StoreDebug = { platform: Platform.OS, configured: false, lastError: null };
 const debugListeners = new Set<(d: StoreDebug) => void>();
@@ -55,7 +75,8 @@ export function onStoreDebugChange(cb: (d: StoreDebug) => void): () => void {
   };
 }
 export const storeDebugLine = (d: StoreDebug = getStoreDebug()) =>
-  `${d.platform} | revenuecat ${d.configured ? 'yes' : 'no'} | last error ${d.lastError ?? 'none'}`;
+  `${d.platform} | storekit ${d.configured ? 'yes' : 'no'} | last error ${d.lastError ?? 'none'}`;
+
 const logErr = (where: string, e: unknown) => {
   const err = e as { code?: unknown; message?: string };
   console.log(LOG, `${where} failed`, { code: err?.code, message: err?.message });
@@ -63,177 +84,165 @@ const logErr = (where: string, e: unknown) => {
   debugListeners.forEach((cb) => cb(getStoreDebug()));
 };
 
-/** The user has Pro when the klenzer_pro entitlement is active. Any active catalog product also counts, so a product that is not yet mapped to the entitlement in RevenueCat still unlocks. */
-export function hasPro(info: CustomerInfo | null | undefined): boolean {
-  if (!info) return false;
-  if (info.entitlements.active[RC_ENTITLEMENT]) return true;
-  const ids = new Set(productIds());
-  return info.activeSubscriptions.some((id) => ids.has(id.split(':')[0])) || info.nonSubscriptionTransactions.some((t) => ids.has(t.productIdentifier));
+export function shellPlans(): Plan[] {
+  return PRODUCT_CATALOG.map((def) => ({
+    ...def,
+    price: null,
+    storeProduct: null,
+    trialDays: null,
+    appTrialDays: null,
+    currencyCode: null,
+  }));
 }
 
-const emitPro = (info: CustomerInfo) => {
-  const pro = hasPro(info);
-  entitlementListeners.forEach((cb) => cb(pro));
-};
+function isSubProduct(p: StoreProduct): p is ProductSubscription {
+  return p.type === 'subs';
+}
 
-function configure(): boolean {
-  if (configured) return true;
-  if (!RC_KEY) {
-    logErr('configure', { code: 'no-key', message: 'RevenueCat SDK key missing' });
-    return false;
+function isIosSub(p: ProductSubscription): p is ProductSubscriptionIOS {
+  return p.platform === 'ios';
+}
+
+const PERIOD_DAYS_IOS: Record<string, number> = { DAY: 1, WEEK: 7, MONTH: 30, YEAR: 365 };
+
+function trialDaysFromProduct(product: StoreProduct | null, eligible: boolean, kind: PlanKind): number | null {
+  if (kind !== 'yearly') return null;
+  if (!product || !eligible || !isSubProduct(product)) return null;
+  if (Platform.OS === 'ios' && isIosSub(product)) {
+    if (product.introductoryPricePaymentModeIOS !== 'free-trial') return null;
+    const unit = product.introductoryPriceSubscriptionPeriodIOS;
+    const n = Number(product.introductoryPriceNumberOfPeriodsIOS ?? '1');
+    if (!unit || !Number.isFinite(n)) return null;
+    const per = PERIOD_DAYS_IOS[String(unit).toUpperCase()] ?? null;
+    if (!per) return null;
+    const days = per * n;
+    return days > 0 ? days : null;
   }
+  const offer = product.subscriptionOffers?.find((o) => o.paymentMode === 'free-trial' || o.type === 'introductory');
+  if (!offer) return null;
+  const days =
+    offer.period?.unit && offer.period?.value
+      ? parseAndroidPeriodDays(offer.period.unit, offer.period.value * (offer.periodCount ?? 1))
+      : null;
+  return days && days > 0 ? days : null;
+}
+
+function parseAndroidPeriodDays(unit: string, value: number): number | null {
+  const u = unit.toUpperCase();
+  if (u.includes('DAY')) return value;
+  if (u.includes('WEEK')) return value * 7;
+  if (u.includes('MONTH')) return value * 30;
+  if (u.includes('YEAR')) return value * 365;
+  return null;
+}
+
+async function introEligible(product: ProductSubscription): Promise<boolean> {
+  if (Platform.OS === 'ios' && isIosSub(product)) {
+    const group = product.subscriptionGroupIdIOS;
+    if (!group) return false;
+    try {
+      return await isEligibleForIntroOfferIOS(group);
+    } catch (e) {
+      logErr('introEligibility', e);
+      return false;
+    }
+  }
+  return true;
+}
+
+async function connect(): Promise<boolean> {
+  if (connected) return true;
+  if (Platform.OS === 'web') return false;
   try {
-    Purchases.setLogLevel(__DEV__ ? LOG_LEVEL.DEBUG : LOG_LEVEL.WARN);
-    Purchases.configure({ apiKey: RC_KEY });
-    configured = true;
+    await initConnection();
+    connected = true;
     debug.configured = true;
   } catch (e) {
-    logErr('configure', e);
+    logErr('initConnection', e);
     return false;
   }
-  if (!listening) {
-    listening = true;
-    Purchases.addCustomerInfoUpdateListener(emitPro);
-  }
-  return true;
-}
-
-const SYNCED_KEY = 'klenzer.rc.synced.v1';
-
-/**
- * Versions up to 1.1.1 sold Pro through StoreKit directly, so RevenueCat has never seen those receipts.
- * Send them once, silently. syncPurchases does not show the Apple ID prompt (restorePurchases can).
- * The flag is only set after a successful sync, so a failed attempt is retried on the next launch.
- */
-async function syncLegacyPurchasesOnce(): Promise<void> {
-  try {
-    if ((await AsyncStorage.getItem(SYNCED_KEY)) === '1') return;
-    await Purchases.syncPurchases();
-    await AsyncStorage.setItem(SYNCED_KEY, '1');
-  } catch (e) {
-    logErr('syncPurchases', e);
-  }
-}
-
-/** Configure RevenueCat and listen for customer changes. Never restores — that can prompt for the Apple ID. */
-export async function initIAP(): Promise<boolean> {
-  if (!configure()) return false;
-  if (!DEMO) await syncLegacyPurchasesOnce();
-  return true;
-}
-
-const isCancel = (e: unknown) => {
-  const err = e as { userCancelled?: boolean | null; code?: unknown } | null;
-  return !!err?.userCancelled || err?.code === PURCHASES_ERROR_CODE.PURCHASE_CANCELLED_ERROR;
-};
-const isPending = (e: unknown) => (e as { code?: unknown } | null)?.code === PURCHASES_ERROR_CODE.PAYMENT_PENDING_ERROR;
-
-const DAYS: Record<string, number> = { DAY: 1, WEEK: 7, MONTH: 30, YEAR: 365 };
-function freeTrialDays(product: PurchasesStoreProduct | null): number | null {
-  const intro = product?.introPrice;
-  if (!intro || intro.price !== 0) return null;
-  const per = DAYS[String(intro.periodUnit).toUpperCase()];
-  if (!per) return null;
-  const days = per * (intro.periodNumberOfUnits || 1) * (intro.cycles || 1);
-  return days > 0 ? days : null;
-}
-
-const wait = (ms: number) => new Promise((res) => setTimeout(res, ms));
-
-type FetchedProduct = { product: PurchasesStoreProduct; pkg: PurchasesPackage | null };
-
-/** Offering packages first; if the offering is empty or missing, fall back to the store products so the paywall never goes blank. */
-async function fetchProducts(): Promise<{ byId: Map<string, FetchedProduct>; extras: FetchedProduct[] }> {
-  const byId = new Map<string, FetchedProduct>();
-  const extras: FetchedProduct[] = [];
-  try {
-    const offerings = await Purchases.getOfferings();
-    for (const pkg of offerings.current?.availablePackages ?? []) {
-      const row = { product: pkg.product, pkg };
-      if (productIds().includes(pkg.product.identifier)) byId.set(pkg.product.identifier, row);
-      else extras.push(row);
-    }
-  } catch (e) {
-    logErr('getOfferings', e);
-  }
-  const missing = productIds().filter((id) => !byId.has(id));
-  if (missing.length) {
-    try {
-      for (const product of await Purchases.getProducts(missing)) {
-        if (productIds().includes(product.identifier)) byId.set(product.identifier, { product, pkg: null });
+  if (!listenersBound) {
+    listenersBound = true;
+    purchaseUpdatedListener(async (purchase) => {
+      try {
+        await finishTransaction({ purchase, isConsumable: false });
+      } catch (e) {
+        logErr('finishTransaction', e);
       }
-    } catch (e) {
-      logErr('getProducts', e);
-    }
-  }
-  return { byId, extras };
-}
-
-export async function loadPlans(): Promise<PlansLoad> {
-  // Dev web screenshots only. Production never sets DEMO, so store prices stay live.
-  if (DEMO) {
-    const priceFor = (kind: PlanKind) => (kind === 'yearly' ? '$29.99' : kind === 'monthly' ? '$5.99' : kind === 'weekly' ? '$2.99' : '$39.99');
-    return {
-      plans: PRODUCT_CATALOG.map((def) => ({ ...def, price: priceFor(def.kind), product: null, pkg: null, trialDays: def.type === 'subs' ? 7 : null })),
-      error: null,
-    };
-  }
-  if (!configure()) return { plans: [], error: PLANS_UNAVAILABLE_MESSAGE };
-  let byId = new Map<string, FetchedProduct>();
-  let extras: FetchedProduct[] = [];
-  for (const delay of [0, 1200, 2500]) {
-    if (delay) await wait(delay);
-    const fetched = await fetchProducts();
-    byId = fetched.byId;
-    extras = fetched.extras;
-    if (byId.size || extras.length) break;
-  }
-  if (!byId.size && !extras.length) return { plans: [], error: PLANS_UNAVAILABLE_MESSAGE };
-
-  // Trial copy only for users StoreKit / Play says can still use the intro offer. Errors count as not eligible.
-  const extraSubIds = extras.filter((row) => !!row.product.subscriptionPeriod).map((row) => row.product.identifier);
-  let eligible: Record<string, { status: INTRO_ELIGIBILITY_STATUS }> = {};
-  try {
-    eligible = await Purchases.checkTrialOrIntroductoryPriceEligibility([...productIds('subs'), ...extraSubIds]);
-  } catch (e) {
-    logErr('introEligibility', e);
-  }
-  const plans: Plan[] = [];
-  for (const def of PRODUCT_CATALOG) {
-    const hit = byId.get(def.id);
-    if (!hit) continue;
-    const days = def.type === 'subs' ? freeTrialDays(hit.product) : null;
-    const ok = eligible[def.id]?.status === INTRO_ELIGIBILITY_STATUS.INTRO_ELIGIBILITY_STATUS_ELIGIBLE;
-    plans.push({ ...def, price: hit.product.priceString, product: hit.product, pkg: hit.pkg, trialDays: days && ok ? days : null });
-  }
-  // Any other package on the current offering, with the store's own title and localized price.
-  for (const row of extras) {
-    const product = row.product;
-    const days = product.subscriptionPeriod ? freeTrialDays(product) : null;
-    const ok = eligible[product.identifier]?.status === INTRO_ELIGIBILITY_STATUS.INTRO_ELIGIBILITY_STATUS_ELIGIBLE;
-    plans.push({
-      id: product.identifier,
-      kind: 'extra',
-      type: product.subscriptionPeriod ? 'subs' : 'in-app',
-      title: product.title?.trim() || 'Pro',
-      hint: 'Included in this store offering.',
-      price: product.priceString,
-      product,
-      pkg: row.pkg,
-      trialDays: days && ok ? days : null,
+      const pro = await refreshEntitlements();
+      entitlementListeners.forEach((cb) => cb(pro));
+      if (pendingBuy && purchase.productId === pendingBuy.productId) {
+        pendingBuy.resolve(pro ? 'purchased' : 'error');
+        pendingBuy = null;
+      }
+    });
+    purchaseErrorListener((error) => {
+      if (!pendingBuy) return;
+      if (error.code === ErrorCode.UserCancelled) {
+        pendingBuy.resolve('cancelled');
+      } else {
+        pendingBuy.resolve('error');
+      }
+      pendingBuy = null;
     });
   }
-  return plans.length ? { plans, error: null } : { plans: [], error: PLANS_UNAVAILABLE_MESSAGE };
+  return true;
+}
+
+let pendingBuy: {
+  productId: string;
+  trialDays: number | null;
+  resolve: (r: BuyResult) => void;
+} | null = null;
+
+async function reconcileOpenTransactions(): Promise<void> {
+  try {
+    const purchases = await getAvailablePurchases({ onlyIncludeActiveItemsIOS: true });
+    for (const purchase of purchases) {
+      try {
+        await finishTransaction({ purchase, isConsumable: false });
+      } catch (e) {
+        logErr('reconcileFinish', e);
+      }
+    }
+  } catch (e) {
+    logErr('getAvailablePurchases', e);
+  }
+}
+
+async function hasStoreProEntitlement(): Promise<boolean> {
+  if (Platform.OS === 'web') return false;
+  if (!(await connect())) return false;
+  try {
+    const purchases = await getAvailablePurchases({ onlyIncludeActiveItemsIOS: true });
+    if (purchases.some((p) => INAPP_IDS.includes(p.productId))) return true;
+    if (await hasActiveSubscriptions(SUB_IDS)) return true;
+    return false;
+  } catch (e) {
+    logErr('entitlements', e);
+    return false;
+  }
+}
+
+/** Store purchase, active sub, or the app-side Lifetime 7-day trial. */
+export async function hasProEntitlement(): Promise<boolean> {
+  if (Platform.OS === 'web') return false;
+  if (await hasStoreProEntitlement()) return true;
+  if (await isLifetimeAppTrialActive()) return true;
+  return false;
+}
+
+export async function initIAP(): Promise<boolean> {
+  if (Platform.OS === 'web') return false;
+  if (!(await connect())) return false;
+  await reconcileOpenTransactions();
+  return true;
 }
 
 export async function refreshEntitlements(): Promise<boolean> {
-  if (!configure()) return false;
-  try {
-    return hasPro(await Purchases.getCustomerInfo());
-  } catch (e) {
-    logErr('getCustomerInfo', e);
-    return false;
-  }
+  const pro = await hasProEntitlement();
+  entitlementListeners.forEach((cb) => cb(pro));
+  return pro;
 }
 
 export function onEntitlementChange(cb: (isPro: boolean) => void): () => void {
@@ -243,84 +252,208 @@ export function onEntitlementChange(cb: (isPro: boolean) => void): () => void {
   };
 }
 
-/**
- * `replaceProductId` is the subscription the person is switching away from. Apple switches plans inside
- * one subscription group by itself. Google Play needs the old product named, or it would add a second
- * subscription, so it is passed to RevenueCat for Android only.
- */
-export async function buy(plan: Plan, replaceProductId?: string | null): Promise<BuyResult> {
-  if (!configure() || !(plan.pkg || plan.product)) return 'error';
-  const change = Platform.OS === 'android' && replaceProductId ? { oldProductIdentifier: replaceProductId } : null;
-  try {
-    const { customerInfo } = plan.pkg ? await Purchases.purchasePackage(plan.pkg, null, change) : await Purchases.purchaseStoreProduct(plan.product as PurchasesStoreProduct, change);
-    emitPro(customerInfo);
-    return hasPro(customerInfo) ? 'purchased' : 'error';
-  } catch (e) {
-    if (isCancel(e)) return 'cancelled';
-    if (isPending(e)) return 'pending';
-    logErr('purchase', e);
-    return 'error';
+const wait = (ms: number) => new Promise((res) => setTimeout(res, ms));
+
+async function storeProductsById(): Promise<Map<string, StoreProduct>> {
+  const map = new Map<string, StoreProduct>();
+  if (!(await connect())) return map;
+  for (const delay of [0, 800, 1600]) {
+    if (delay) await wait(delay);
+    try {
+      const subs = (await fetchProducts({ skus: SUB_IDS, type: 'subs' })) as ProductSubscription[];
+      for (const p of subs ?? []) map.set(p.id, p);
+    } catch (e) {
+      logErr('fetchProductsSubs', e);
+    }
+    try {
+      const inApp = (await fetchProducts({ skus: INAPP_IDS, type: 'in-app' })) as Product[];
+      for (const p of inApp ?? []) map.set(p.id, p);
+    } catch (e) {
+      logErr('fetchProductsInApp', e);
+    }
+    if (map.size >= PRODUCT_CATALOG.length) break;
+  }
+  return map;
+}
+
+function mergePlans(fromStore: Map<string, StoreProduct>): { plans: Plan[]; storeOk: boolean } {
+  let storeOk = fromStore.size > 0;
+  const plans: Plan[] = [];
+  for (const def of PRODUCT_CATALOG) {
+    const product = fromStore.get(def.id) ?? null;
+    plans.push({
+      ...def,
+      price: product?.displayPrice ?? null,
+      storeProduct: product,
+      trialDays: null,
+      appTrialDays: null,
+      currencyCode: product && 'currency' in product ? (product.currency ?? null) : null,
+    });
+  }
+  return { plans, storeOk };
+}
+
+async function attachLifetimeAppTrial(plans: Plan[]): Promise<void> {
+  const started = await lifetimeAppTrialWasStarted();
+  let ownsLifetime = false;
+  if (Platform.OS !== 'web' && (await connect())) {
+    try {
+      const purchases = await getAvailablePurchases({ onlyIncludeActiveItemsIOS: true });
+      ownsLifetime = purchases.some((p) => p.productId === LIFETIME_PRODUCT_ID);
+    } catch (e) {
+      logErr('lifetimeOwnership', e);
+    }
+  }
+  for (const plan of plans) {
+    if (plan.kind !== 'lifetime') continue;
+    plan.appTrialDays = !ownsLifetime && !started ? LIFETIME_APP_TRIAL_DAYS : null;
   }
 }
 
-/** Runs only when the user taps Restore. A cancelled Apple ID prompt returns 'cancelled' so the UI stays silent. */
+export async function loadPlans(): Promise<PlansLoad> {
+  const shells = shellPlans();
+  if (DEMO) {
+    const plans = shells.map((p) => ({
+      ...p,
+      price: FALLBACK_DISPLAY_PRICES[p.kind],
+      trialDays: p.kind === 'yearly' ? 7 : null,
+      appTrialDays: p.kind === 'lifetime' ? 7 : null,
+    }));
+    return { plans, error: null };
+  }
+  if (Platform.OS === 'web') {
+    return { plans: shells, error: PLANS_UNAVAILABLE_MESSAGE };
+  }
+  const byId = await storeProductsById();
+  let { plans, storeOk } = mergePlans(byId);
+
+  for (const plan of plans) {
+    if (plan.kind !== 'yearly' || !plan.storeProduct || !isSubProduct(plan.storeProduct)) {
+      plan.trialDays = null;
+      continue;
+    }
+    const ok = await introEligible(plan.storeProduct);
+    plan.trialDays = trialDaysFromProduct(plan.storeProduct, ok, plan.kind);
+  }
+  await attachLifetimeAppTrial(plans);
+
+  if (!storeOk) {
+    trackProductsLoadFailed(PLANS_UNAVAILABLE_MESSAGE).catch(() => {});
+    await attachLifetimeAppTrial(shells);
+    return { plans: shells, error: PLANS_UNAVAILABLE_MESSAGE };
+  }
+  return { plans, error: null };
+}
+
+function androidOfferToken(product: ProductSubscription): string | undefined {
+  const token = product.subscriptionOffers?.[0]?.offerTokenAndroid;
+  return token ?? undefined;
+}
+
+export async function buy(plan: Plan): Promise<BuyResult> {
+  if (pendingBuy) return 'error';
+
+  if (plan.kind === 'lifetime' && plan.appTrialDays && plan.appTrialDays > 0) {
+    trackPurchaseAttempt(plan.id).catch(() => {});
+    const ok = await startLifetimeAppTrial();
+    if (!ok) {
+      trackPurchaseFail({ product_id: plan.id, error_code: 'trial_unavailable', error_message: 'trial already used', cancelled: false }).catch(() => {});
+      return 'error';
+    }
+    trackTrialStart(plan.id).catch(() => {});
+    await refreshEntitlements();
+    return 'purchased';
+  }
+
+  const storeProduct = plan.storeProduct;
+  if (!(await connect()) || !storeProduct) return 'error';
+
+  trackPurchaseAttempt(plan.id).catch(() => {});
+
+  const result = await new Promise<BuyResult>((resolve) => {
+    pendingBuy = { productId: plan.id, trialDays: plan.trialDays, resolve };
+    const type = plan.type === 'subs' ? 'subs' : 'in-app';
+    const google =
+      type === 'subs' && isSubProduct(storeProduct)
+        ? {
+            skus: [plan.id],
+            subscriptionOffers: androidOfferToken(storeProduct)
+              ? [{ sku: plan.id, offerToken: androidOfferToken(storeProduct)! }]
+              : [{ sku: plan.id, offerToken: '' }],
+          }
+        : { skus: [plan.id] };
+
+    requestPurchase({
+      type,
+      request: {
+        apple: { sku: plan.id },
+        google,
+      },
+    }).catch((e) => {
+      logErr('requestPurchase', e);
+      pendingBuy = null;
+      resolve('error');
+    });
+  });
+
+  if (result === 'purchased') {
+    trackPurchaseSuccess(plan.id, plan.price ?? undefined, plan.currencyCode ?? undefined).catch(() => {});
+    if (plan.trialDays && plan.trialDays > 0) {
+      trackTrialStart(plan.id).catch(() => {});
+    }
+    await refreshEntitlements();
+  } else if (result === 'cancelled') {
+    trackPurchaseFail({ product_id: plan.id, error_code: ErrorCode.UserCancelled, error_message: 'cancelled', cancelled: true }).catch(() => {});
+  } else if (result === 'error') {
+    trackPurchaseFail({ product_id: plan.id, error_code: 'purchase_error', error_message: 'failed', cancelled: false }).catch(() => {});
+  }
+
+  return result;
+}
+
 export async function restore(): Promise<RestoreResult> {
-  if (!configure()) return 'error';
+  if (!(await connect())) return 'error';
   try {
-    const info = await Purchases.restorePurchases();
-    emitPro(info);
-    return hasPro(info) ? 'restored' : 'none';
+    await restorePurchases();
+    await reconcileOpenTransactions();
+    const pro = await refreshEntitlements();
+    return pro ? 'restored' : 'none';
   } catch (e) {
-    if (isCancel(e)) return 'cancelled';
     logErr('restore', e);
     return 'error';
   }
 }
 
-/** RevenueCat Customer Center: manage, cancel, restore, refund request. Falls back to the store's own page. */
-export async function openCustomerCenter(): Promise<void> {
-  try {
-    if (!configure()) throw new Error('not configured');
-    const ui = await import('react-native-purchases-ui');
-    await ui.default.presentCustomerCenter();
-    emitPro(await Purchases.getCustomerInfo());
-  } catch (e) {
-    logErr('customerCenter', e);
-    await manageSubscriptions();
-  }
-}
-
-/** Open the store's subscription manager. */
 export async function manageSubscriptions(): Promise<void> {
   try {
-    const info = configure() ? await Purchases.getCustomerInfo() : null;
-    await Linking.openURL(info?.managementURL ?? (Platform.OS === 'ios' ? 'https://apps.apple.com/account/subscriptions' : 'https://play.google.com/store/account/subscriptions'));
+    const { deepLinkToSubscriptions } = await import('expo-iap');
+    await deepLinkToSubscriptions({
+      skuAndroid: SUB_IDS[0],
+      packageNameAndroid: 'com.krosz.klenzer',
+    });
   } catch (e) {
     logErr('manageSubscriptions', e);
+    await Linking.openURL(Platform.OS === 'ios' ? 'https://apps.apple.com/account/subscriptions' : 'https://play.google.com/store/account/subscriptions');
   }
 }
 
 export type PlanState = {
-  /** The active subscription plan, or null when there is none. */
   subscription: PlanKind | null;
-  /** The store product ID of the active subscription, used when switching plans. */
   subscriptionProductId: string | null;
-  /** True when the person already owns Lifetime. */
   lifetime: boolean;
 };
 
-/** What the person owns right now, for the Settings plan screen. Errors read as "nothing owned". */
 export async function currentPlanState(): Promise<PlanState> {
   const none: PlanState = { subscription: null, subscriptionProductId: null, lifetime: false };
-  if (!configure()) return none;
+  if (!(await connect())) return none;
   try {
-    const info = await Purchases.getCustomerInfo();
-    const lifetimeDef = PRODUCT_CATALOG.find((p) => p.kind === 'lifetime');
-    const lifetime = !!lifetimeDef && info.nonSubscriptionTransactions.some((t) => t.productIdentifier === lifetimeDef.id);
-    for (const raw of info.activeSubscriptions) {
-      const id = raw.split(':')[0];
-      const def = PRODUCT_CATALOG.find((p) => p.id === id && p.type === 'subs');
-      if (def) return { subscription: def.kind, subscriptionProductId: id, lifetime };
+    const purchases = await getAvailablePurchases({ onlyIncludeActiveItemsIOS: true });
+    const lifetime = purchases.some((p) => p.productId === INAPP_IDS[0]);
+    for (const id of SUB_IDS) {
+      if (await hasActiveSubscriptions([id])) {
+        const def = PRODUCT_CATALOG.find((p) => p.id === id && p.type === 'subs');
+        if (def) return { subscription: def.kind, subscriptionProductId: id, lifetime };
+      }
     }
     return { ...none, lifetime };
   } catch (e) {

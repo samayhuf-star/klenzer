@@ -1,28 +1,20 @@
 import { Fraunces_700Bold } from '@expo-google-fonts/fraunces';
 import { Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold, useFonts } from '@expo-google-fonts/inter';
-import { router, Stack, usePathname } from 'expo-router';
+import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { AnalyticsNavigation } from '../components/AnalyticsNavigation';
+import { PaywallAutoGate } from '../components/PaywallAutoGate';
 import { AnimatedSplash } from '../components/AnimatedSplash';
+import { initFirebaseTelemetry } from '../lib/analytics';
 import { initOneSignal } from '../lib/push';
 import { StoreProvider, useStore } from '../lib/store';
 import { colors } from '../theme';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
-
-function PaywallGate() {
-  const { ready, onboarded, paywallPending } = useStore();
-  const path = usePathname();
-  useEffect(() => {
-    if (!ready || !onboarded || !paywallPending) return;
-    if (path === '/paywall') return;
-    router.replace({ pathname: '/paywall', params: { placement: 'onboarding' } });
-  }, [ready, onboarded, paywallPending, path]);
-  return null;
-}
 
 function Shell() {
   const { ready, onboarded } = useStore();
@@ -34,7 +26,8 @@ function Shell() {
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
       <StatusBar style="dark" />
-      <PaywallGate />
+      <AnalyticsNavigation />
+      <PaywallAutoGate />
       {loaded && ready && (
         <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: 'transparent' }, animation: 'slide_from_right' }}>
           <Stack.Protected guard={!onboarded}>
@@ -60,6 +53,7 @@ function Shell() {
 export default function RootLayout() {
   useEffect(() => {
     initOneSignal();
+    initFirebaseTelemetry().catch(() => {});
   }, []);
 
   return (

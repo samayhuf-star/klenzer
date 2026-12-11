@@ -16,6 +16,8 @@ import {
 } from './gating';
 import { DiskInfo, getDiskInfo, getDiskInfoSync } from './disk';
 import { Kind } from './kinds';
+import { trackOnboardingComplete } from './analytics';
+import { recordPaywallKeyAction, queuePostOnboardingPaywall } from './paywall-gate';
 import { initIAP, onEntitlementChange, refreshEntitlements } from './purchases';
 import { idleScanUi, reduceScanUi, ScanUi, shouldKeepScanResult } from './scan-session';
 import { deleteItems, Item, Progress, ScanResult, scanLibrary } from './scanner';
@@ -41,8 +43,6 @@ type Ctx = {
   ready: boolean;
   onboarded: boolean;
   finishOnboarding: () => void;
-  paywallPending: boolean;
-  clearPaywallPending: () => void;
   access: Access;
   canAskAgain: boolean;
   requestAccess: () => Promise<Access>;
@@ -81,7 +81,6 @@ const KEYS = {
   items: 'klenzer.items.v1',
   pending: 'klenzer.pending.v1',
   allowance: 'klenzer.allowance.v1',
-  paywallPending: 'klenzer.paywall.pending.v1',
   convertPending: 'klenzer.convert.pending.v1',
 };
 
@@ -95,7 +94,6 @@ const toAccess = (p: MediaLibrary.PermissionResponse): Access =>
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
   const [onboarded, setOnboarded] = useState(false);
-  const [paywallPending, setPaywallPending] = useState(false);
   const [access, setAccess] = useState<Access>('unknown');
   const [canAskAgain, setCanAskAgain] = useState(true);
   const [disk, setDisk] = useState<DiskInfo>(() => getDiskInfoSync());
@@ -125,13 +123,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     (async () => {
       try {
-        const [o, f, it, pd, allow, wall] = await Promise.all([
+        const [o, f, it, pd, allow] = await Promise.all([
           AsyncStorage.getItem(KEYS.onboarded),
           AsyncStorage.getItem(KEYS.freed),
           AsyncStorage.getItem(KEYS.items),
           AsyncStorage.getItem(KEYS.pending),
           AsyncStorage.getItem(KEYS.allowance),
-          AsyncStorage.getItem(KEYS.paywallPending),
         ]);
         setOnboarded(o === '1');
         setLifetimeFreed(Number(f) || 0);
@@ -140,7 +137,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const normalized = normalizeAllowance(parseAllowance(allow), new Date());
         allowanceRef.current = normalized;
         setAllowance(normalized);
-        setPaywallPending(wall === '1');
       } catch {}
       try {
         setRemindersState((await remindersPref()) && (await permissionState()) === 'granted');
@@ -161,22 +157,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       try {
         await initIAP();
         const pro = await refreshEntitlements();
-        if (alive) {
-          setIsPro(pro);
-          if (pro) {
-            setPaywallPending(false);
-            AsyncStorage.removeItem(KEYS.paywallPending).catch(() => {});
-          }
-        }
+        if (alive) setIsPro(pro);
       } catch {}
       if (!alive) return;
       stop = onEntitlementChange((pro) => {
         if (!alive) return;
         setIsPro(pro);
-        if (pro) {
-          setPaywallPending(false);
-          AsyncStorage.removeItem(KEYS.paywallPending).catch(() => {});
-        }
       });
     })();
     return () => {
@@ -187,16 +173,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const finishOnboarding = useCallback(() => {
     setOnboarded(true);
-    setPaywallPending(true);
-    AsyncStorage.multiSet([
-      [KEYS.onboarded, '1'],
-      [KEYS.paywallPending, '1'],
-    ]).catch(() => {});
-  }, []);
-
-  const clearPaywallPending = useCallback(() => {
-    setPaywallPending(false);
-    AsyncStorage.removeItem(KEYS.paywallPending).catch(() => {});
+    trackOnboardingComplete().catch(() => {});
+    AsyncStorage.setItem(KEYS.onboarded, '1').catch(() => {});
+    if (!isProRef.current) queuePostOnboardingPaywall().catch(() => {});
   }, []);
 
   const requestAccess = useCallback(async () => {
@@ -497,6 +476,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     allowanceRef.current = next;
     setAllowance(next);
     AsyncStorage.setItem(KEYS.allowance, JSON.stringify(next)).catch(() => {});
+    recordPaywallKeyAction().catch(() => {});
   }, []);
 
   const freeLeftNow = () => remainingFree(allowanceRef.current, new Date());
@@ -516,16 +496,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const remaining = freeLeftNow();
       const d = decideGate({ isPro: isProRef.current, feature: 'delete', count: total, remaining });
       if (!d.needsPaywall) return run(plan, d.countsAgainstAllowance);
-      const upgrade = (placement: 'daily-limit' | 'pro') => {
+      const upgrade = () => {
         afterUnlock.current = plan;
         afterUnlockConvert.current = null;
-        router.push({ pathname: '/paywall', params: { placement } });
+        router.push({ pathname: '/paywall', params: { placement: 'usage' } });
       };
-      if (shouldOpenDailyLimit({ isPro: isProRef.current, remaining, count: total })) return upgrade('daily-limit');
+      if (shouldOpenDailyLimit({ isPro: isProRef.current, remaining, count: total })) return upgrade();
       const freePlan = takeAcrossGroups(plan, d.freeNow - (hasTemp ? 1 : 0), (g) => g.kind === 'temp');
       const buttons: { text: string; style?: 'cancel'; onPress?: () => void }[] = [{ text: 'Not now', style: 'cancel' }];
       if (d.freeNow > 0) buttons.push({ text: `Clean ${d.freeNow.toLocaleString('en-US')} free`, onPress: () => run(freePlan, true) });
-      buttons.push({ text: 'See Pro', onPress: () => upgrade('pro') });
+      buttons.push({ text: 'See Pro', onPress: () => upgrade() });
       Alert.alert('Daily free limit', crossLimitMessage(d.freeNow, mediaCount || total), buttons);
     },
     [clean, spendFree],
@@ -553,7 +533,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       }
       afterUnlockConvert.current = { items, videoBytes };
       afterUnlock.current = null;
-      router.push({ pathname: '/paywall', params: { placement: 'convert' } });
+      router.push({ pathname: '/paywall', params: { placement: 'usage' } });
     },
     [access, requestAccess, convertLive],
   );
@@ -596,12 +576,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<Ctx>(
     () => ({
-      ready, onboarded, finishOnboarding, paywallPending, clearPaywallPending, access, canAskAgain, requestAccess,
+      ready, onboarded, finishOnboarding, access, canAskAgain, requestAccess,
       openSettings: () => Linking.openSettings(), manageLimited,
       disk, refreshDisk, scanning, progress, result, scan, cancelScan, cleaning, startClean, startConvert, completeUnlock, isPro, freeLeft,
       tempSize, pending, dismissPending, openPhotos, reminders, setReminders, lifetimeFreed, lifetimeItems, lastFreed,
     }),
-    [ready, onboarded, finishOnboarding, paywallPending, clearPaywallPending, access, canAskAgain, requestAccess, manageLimited, disk, refreshDisk, scanning, progress, result, scan, cancelScan, cleaning, startClean, startConvert, completeUnlock, isPro, freeLeft, tempSize, pending, dismissPending, openPhotos, reminders, setReminders, lifetimeFreed, lifetimeItems, lastFreed],
+    [ready, onboarded, finishOnboarding, access, canAskAgain, requestAccess, manageLimited, disk, refreshDisk, scanning, progress, result, scan, cancelScan, cleaning, startClean, startConvert, completeUnlock, isPro, freeLeft, tempSize, pending, dismissPending, openPhotos, reminders, setReminders, lifetimeFreed, lifetimeItems, lastFreed],
   );
   return <StoreCtx.Provider value={value}>{children}</StoreCtx.Provider>;
 }

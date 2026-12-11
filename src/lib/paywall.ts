@@ -1,5 +1,5 @@
 import type { MascotMood } from './mascot';
-import { PRODUCT_CATALOG, type PlanKind } from './products';
+import { FALLBACK_DISPLAY_PRICES, PRODUCT_CATALOG, type PlanKind } from './products';
 
 /** Shown when the store has not returned a localized price yet, or the string is blank. */
 export const PRICE_FALLBACK = 'Price in the store';
@@ -10,9 +10,9 @@ export const HOME_BANNER_TITLE = 'Unlock Pro to lighten the load';
 export const DAILY_LIMIT_TITLE = 'Your storage buddy needs a break';
 export const GO_UNLIMITED = 'Go Unlimited';
 
-/** Post-onboarding is the only placement that cannot be skipped. */
-export function paywallCanDismiss(placement: string): boolean {
-  return placement !== 'onboarding';
+/** Onboarding step paywalls and in-app offers are dismissible. */
+export function paywallCanDismiss(_placement: string): boolean {
+  return true;
 }
 
 export const PAYWALL_PLACEMENTS = [
@@ -26,11 +26,15 @@ export const PAYWALL_PLACEMENTS = [
 
 export type PlacementId = (typeof PAYWALL_PLACEMENTS)[number]['id'];
 
-const ORDER: PlanKind[] = ['yearly', 'monthly', 'weekly', 'lifetime', 'extra'];
+const ORDER: PlanKind[] = ['yearly', 'monthly', 'weekly', 'lifetime'];
 
-export function displayPrice(price: string | null | undefined): string {
+export function displayPrice(price: string | null | undefined, kind?: PlanKind | string): string {
   const trimmed = (price ?? '').trim();
-  return trimmed.length ? trimmed : PRICE_FALLBACK;
+  if (trimmed.length) return trimmed;
+  if (kind && kind in FALLBACK_DISPLAY_PRICES) {
+    return FALLBACK_DISPLAY_PRICES[kind as PlanKind];
+  }
+  return PRICE_FALLBACK;
 }
 
 export function planTitle(kind: string, fallback: string): string {
@@ -47,10 +51,13 @@ export function plansForPaywall<T extends { kind: string }>(plans: T[]): T[] {
   });
 }
 
-export function purchaseCta(plan: { kind: string; trialDays: number | null; title?: string } | null): string {
+export function purchaseCta(
+  plan: { kind: string; trialDays: number | null; appTrialDays?: number | null; title?: string } | null,
+): string {
   if (!plan) return TRIAL_CTA;
-  if (plan.trialDays === 7) return TRIAL_CTA;
-  if (plan.trialDays && plan.trialDays > 0) return `Start ${plan.trialDays}-day free trial`;
+  const trial = plan.trialDays ?? plan.appTrialDays;
+  if (trial === 7) return TRIAL_CTA;
+  if (trial && trial > 0) return `Start ${trial}-day free trial`;
   if (plan.kind === 'lifetime') return 'Get Lifetime';
   if (plan.kind === 'yearly') return 'Continue with Yearly';
   return `Continue with ${plan.title || 'Pro'}`;
@@ -92,10 +99,22 @@ export function paywallCopy(placement: string, reclaimLabel: string | null): Pay
         body: 'Unlimited cleanups, plus converting Live Photos to stills. Scanning and reviewing stay free.',
         mood: 'calm',
       };
+    case 'daily':
+      return {
+        title: 'Your buddy misses Pro',
+        body: 'Come back when you are ready. Weekly, Monthly, Yearly, and Lifetime are here. Yearly uses a store trial; Lifetime can start with 7 days free in the app.',
+        mood: 'calm',
+      };
+    case 'usage':
+      return {
+        title: 'Keep cleaning together',
+        body: 'You have been tidying with the free limit. Pro removes the daily cap. Nothing is deleted until you confirm.',
+        mood: 'calm',
+      };
     case 'settings':
       return {
         title: GO_UNLIMITED,
-        body: 'Unlimited cleanups and Live Photo convert. Yearly includes a 7-day free trial when the store offers it.',
+        body: 'Unlimited cleanups and Live Photo convert. Yearly includes a StoreKit 7-day trial; Lifetime can start with a 7-day app trial, then $39.99 one-time.',
         mood: 'light',
       };
     case 'pro':
@@ -110,11 +129,11 @@ export function paywallCopy(placement: string, reclaimLabel: string | null): Pay
         body: 'Pro keeps the still and removes the motion clip, after you confirm. Yearly includes a 7-day free trial when the store offers it.',
         mood: 'calm',
       };
-    case 'onboarding':
+    case 'post_onboarding':
     default:
       return {
-        title: 'Keep your buddy feeling light',
-        body: 'Yearly is highlighted, with a 7-day free trial when the store offers it. Monthly, Weekly and Lifetime are here too.',
+        title: 'Unlock Klenzer Pro',
+        body: 'Weekly, Monthly, Yearly, and Lifetime. Yearly includes a StoreKit 7-day trial when eligible. Lifetime can start with 7 days free in the app, then $39.99 one-time.',
         mood: 'light',
       };
   }
