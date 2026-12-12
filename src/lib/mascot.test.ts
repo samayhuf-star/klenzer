@@ -96,7 +96,7 @@ describe('paywall placements and product ids', () => {
       'settings',
     ]);
     expect(PAYWALL_PLACEMENTS.find((p) => p.id === 'onboarding')).toMatchObject({ cta: TRIAL_CTA, secondary: MAYBE_LATER });
-    expect(paywallCanDismiss('onboarding')).toBe(false);
+    expect(paywallCanDismiss('onboarding')).toBe(true);
     expect(paywallCanDismiss('daily-limit')).toBe(true);
     expect(paywallCanDismiss('settings')).toBe(true);
     expect(DAILY_LIMIT_TITLE).toBe('Your storage buddy needs a break');
@@ -135,6 +135,15 @@ describe('paywall placements and product ids', () => {
     expect(speechLine({ isPro: true, mood: 'heavy', limitReached: true, hasScan: true, showingPostScan: false, dismissed: [] })).toBeNull();
   });
 
+  it('logs Firebase onboarding and purchase funnel events', () => {
+    const src = fs.readFileSync(path.join(__dirname, 'analytics.ts'), 'utf8');
+    expect(src).toContain('onboarding_complete');
+    expect(src).toContain('onboarding_step_');
+    expect(src).toContain('paywall_shown');
+    expect(src).toContain('purchase_started');
+    expect(src).toContain('purchase_completed');
+  });
+
   it('keeps purchase and restore on the native store path', () => {
     const src = fs.readFileSync(path.join(__dirname, 'purchases.ts'), 'utf8');
     expect(src).toContain('export async function buy');
@@ -145,6 +154,16 @@ describe('paywall placements and product ids', () => {
     expect(src).toContain('PRO_ENTITLEMENT_ID');
     expect(src).not.toContain('react-native-purchases');
     expect(src).not.toContain('com.krosz.klenzer.yearly.v2');
+  });
+});
+
+describe('onboarding', () => {
+  it('has 8–10 polished slides with permission priming', () => {
+    expect(ONBOARDING_SLIDES.length).toBeGreaterThanOrEqual(8);
+    expect(ONBOARDING_SLIDES.length).toBeLessThanOrEqual(10);
+    const actions = ONBOARDING_SLIDES.map((s) => s.action);
+    expect(actions).toContain('photos');
+    expect(actions).toContain('notifications');
   });
 });
 

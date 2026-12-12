@@ -1,7 +1,7 @@
 import { ensureFirebaseReady, firebaseReadySync } from './firebaseConfig';
 
 export type AnalyticsEvent =
-  | 'onboarding'
+  | 'onboarding_complete'
   | 'paywall_shown'
   | 'purchase_started'
   | 'purchase_completed';
@@ -34,7 +34,14 @@ export async function initAnalytics(): Promise<boolean> {
   return ready;
 }
 
-export async function logAnalyticsEvent(event: AnalyticsEvent, params?: Record<string, string | number>): Promise<void> {
+export function onboardingStepEvent(step: number): string {
+  return `onboarding_step_${step}`;
+}
+
+export async function logAnalyticsEvent(
+  event: AnalyticsEvent | ReturnType<typeof onboardingStepEvent>,
+  params?: Record<string, string | number>,
+): Promise<void> {
   try {
     const a = await analytics();
     if (!a) return;

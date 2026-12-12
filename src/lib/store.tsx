@@ -197,7 +197,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const finishOnboarding = useCallback(() => {
     setOnboarded(true);
     setPaywallPending(true);
-    void logAnalyticsEvent('onboarding');
+    void logAnalyticsEvent('onboarding_complete');
     AsyncStorage.multiSet([
       [KEYS.onboarded, '1'],
       [KEYS.paywallPending, '1'],

@@ -11,7 +11,7 @@ Place both platform config files from the Firebase console (Project settings →
 | `config/firebase/google-services.json` | Android Firebase + Analytics |
 | `config/firebase/GoogleService-Info.plist` | iOS Firebase + Analytics |
 
-`app.json` points the `@react-native-firebase/app` config plugin at these paths. Without them, **prebuild fails** and analytics events (`onboarding`, `paywall_shown`, `purchase_started`, `purchase_completed`) stay no-ops at runtime.
+`app.json` points the `@react-native-firebase/app` config plugin at these paths. Without them, **prebuild fails** and analytics events (`onboarding_step_N`, `onboarding_complete`, `paywall_shown`, `purchase_started`, `purchase_completed`) stay no-ops at runtime.
 
 ## AdMob production IDs
 
