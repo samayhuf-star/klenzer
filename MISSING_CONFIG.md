@@ -25,6 +25,10 @@ Place both platform config files from the Firebase console (Project settings →
 - `admob_fullscreen_interval_ms` (default `180000`)
 - `admob_fullscreen_session_cap` (default `3`)
 
+## Store screenshots (web demo)
+
+For marketing captures without a simulator, run Expo web with `EXPO_PUBLIC_SCREENSHOT_DEMO=1` (and `__DEV__` only — never in production). Open any route with `?demo=1` once per tab, or use `scripts/capture-store-web.mjs` after `npx expo start --web`. Demo assets are served from `public/demo/` and `public/mascot/`.
+
 ## OneSignal journeys
 
 The app tags subscribers with `klenzer_remote_daily_cap: 3`. In the OneSignal dashboard, keep automated journeys to **2–3 helpful messages per day** for opted-in users.

@@ -256,7 +256,8 @@ export default function Home() {
             <Ionicons name="chevron-forward" size={18} color={colors.ink3} />
           </PressableScale>
         {result && !scanning && (
-          <Animated.View entering={FadeInDown.delay(80)} style={{ gap: 12 }}>
+          <Animated.View entering={FadeInDown.delay(80)} testID="scan-results" style={{ gap: 12 }}>
+            <Text style={styles.section}>What we found</Text>
             <Category kind="duplicates" icon="copy" tone={colors.blue} soft={colors.blueSoft} title="Duplicates and near-identical" count={dupExtraCount(result.duplicates)} bytes={dupReclaimable(result.duplicates)} hint="Photos taken at the same moment, same size" />
             <Category kind="screenshots" icon="phone-portrait" tone={colors.violet} soft={colors.violetSoft} title="Screenshots" count={result.screenshots.length} bytes={sum(result.screenshots)} hint="Review and clear the ones you do not need" />
             <ToolsNativeAd isSubscriber={isPro} />

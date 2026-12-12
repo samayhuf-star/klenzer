@@ -14,7 +14,7 @@ import {
 } from 'expo-iap';
 import { PRO_ENTITLEMENT_ID } from './config';
 import { defaultPlanKind, PRODUCT_CATALOG, productIds, type PlanKind, type ProductDef } from './products';
-import { DEMO } from './demo';
+import { isStoreDemo } from './demo';
 
 /**
  * Native StoreKit 2 (iOS) and Google Play Billing (Android) via expo-iap.
@@ -127,7 +127,7 @@ async function connect(): Promise<boolean> {
 const LEGACY_KEY = 'klenzer.iap.legacySynced.v1';
 
 export async function initIAP(): Promise<boolean> {
-  if (DEMO) return false;
+  if (isStoreDemo()) return false;
   if (!(await connect())) return false;
   try {
     if ((await AsyncStorage.getItem(LEGACY_KEY)) !== '1') {
@@ -149,7 +149,7 @@ export function onEntitlementChange(cb: (isPro: boolean) => void): () => void {
 const wait = (ms: number) => new Promise((res) => setTimeout(res, ms));
 
 export async function loadPlans(): Promise<PlansLoad> {
-  if (DEMO) {
+  if (isStoreDemo()) {
     const priceFor = (kind: PlanKind) => (kind === 'yearly' ? '$29.99' : kind === 'monthly' ? '$5.99' : kind === 'weekly' ? '$2.99' : '$39.99');
     return {
       plans: PRODUCT_CATALOG.map((def) => ({ ...def, price: priceFor(def.kind), product: null, pkg: null, trialDays: def.type === 'subs' ? 7 : null })),

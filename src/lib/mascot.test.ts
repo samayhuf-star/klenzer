@@ -135,6 +135,13 @@ describe('paywall placements and product ids', () => {
     expect(speechLine({ isPro: true, mood: 'heavy', limitReached: true, hasScan: true, showingPostScan: false, dismissed: [] })).toBeNull();
   });
 
+  it('gates web screenshot demo behind dev and web only', () => {
+    const src = fs.readFileSync(path.join(__dirname, 'screenshot-demo.ts'), 'utf8');
+    expect(src).toContain('__DEV__');
+    expect(src).toContain("Platform.OS !== 'web'");
+    expect(src).toMatch(/EXPO_PUBLIC_SCREENSHOT_DEMO/);
+  });
+
   it('logs Firebase onboarding and purchase funnel events', () => {
     const src = fs.readFileSync(path.join(__dirname, 'analytics.ts'), 'utf8');
     expect(src).toContain('onboarding_complete');

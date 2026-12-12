@@ -1,7 +1,7 @@
 // Frames raw phone viewport PNGs into App Store marketing sizes.
 // usage: node frame-ios-store.mjs <raw-dir> <6.7-out> <6.5-out>
 import sharp from 'sharp';
-import { existsSync, mkdirSync, readdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 
 const [rawDir, out67, out65] = process.argv.slice(2);
@@ -11,14 +11,14 @@ if (!rawDir || !out67 || !out65) {
 }
 
 const CAPTIONS = {
-  '01-onboarding-welcome.png': { head: 'Meet your storage buddy', sub: 'A friendly phone cleaner for your camera roll' },
-  '02-onboarding-duplicates.png': { head: 'Find duplicate photos', sub: 'Keep the best copy — you clear the rest' },
-  '03-onboarding-storage.png': { head: 'When storage feels full', sub: 'See what’s safe to review on your iPhone' },
-  '04-onboarding-photos.png': { head: 'Private on your device', sub: 'No uploads. You confirm every delete.' },
-  '05-paywall.png': { head: 'Go unlimited with Pro', sub: 'Annual plan includes a 7-day free trial' },
-  '06-home.png': { head: 'Scan in one tap', sub: 'Real storage numbers, scanned locally' },
-  '07-settings.png': { head: 'Restore & manage', sub: 'StoreKit plans · clear privacy controls' },
-  '08-privacy.png': { head: 'Built for privacy', sub: 'On-device cleaning — no cloud uploads' },
+  '01-home-scan-results.png': { head: 'See what’s taking space', sub: 'Duplicates, screenshots & large videos — on device' },
+  '02-home-storage.png': { head: 'Real storage breakdown', sub: 'Know what’s full before you clean' },
+  '03-review-duplicates.png': { head: 'Find duplicate photos fast', sub: 'We keep the best copy. You choose the rest.' },
+  '04-review-screenshots.png': { head: 'Clear old screenshots', sub: 'Biggest first · you confirm every delete' },
+  '05-review-videos.png': { head: 'Spot huge videos', sub: 'Reclaim gigabytes in a few taps' },
+  '06-paywall.png': { head: 'Go unlimited with Pro', sub: 'Annual · 7-day free trial · Weekly & Lifetime too' },
+  '07-post-scan-offer.png': { head: 'Free up gigabytes', sub: 'Review free · confirm before anything deletes' },
+  '08-onboarding-value.png': { head: 'Your private phone cleaner', sub: 'On-device scanning · you stay in control' },
 };
 
 const esc = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
@@ -59,8 +59,18 @@ async function frame(src, shot, W, H, outPath) {
 
 mkdirSync(out67, { recursive: true });
 mkdirSync(out65, { recursive: true });
+for (const dir of [out67, out65]) {
+  for (const existing of readdirSync(dir).filter((f) => f.endsWith('.png'))) {
+    unlinkSync(join(dir, existing));
+  }
+}
 
-const files = readdirSync(rawDir).filter((f) => f.endsWith('.png')).sort();
+const preferred = Object.keys(CAPTIONS);
+const files = [
+  ...preferred.filter((f) => existsSync(join(rawDir, f))),
+  ...readdirSync(rawDir).filter((f) => f.endsWith('.png') && !preferred.includes(f)).sort(),
+];
+
 let n = 0;
 for (const file of files) {
   const cap = CAPTIONS[file] ?? { head: 'Clean your iPhone', sub: 'Duplicates, screenshots & large videos' };

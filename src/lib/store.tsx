@@ -18,6 +18,7 @@ import { DiskInfo, getDiskInfo, getDiskInfoSync } from './disk';
 import { Kind } from './kinds';
 import { initAds, preloadInterstitial } from './ads';
 import { logAnalyticsEvent } from './analytics';
+import { isScreenshotDemo, markScreenshotDemoUi, SCREENSHOT_DEMO_TEMP_BYTES, screenshotDemoDisk, screenshotDemoScanResult } from './screenshot-demo';
 import { initIAP, onEntitlementChange, refreshEntitlements } from './purchases';
 import { rewardedConvertActive } from './rewardedUnlock';
 import { idleScanUi, reduceScanUi, ScanUi, shouldKeepScanResult } from './scan-session';
@@ -144,6 +145,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         allowanceRef.current = normalized;
         setAllowance(normalized);
         setPaywallPending(wall === '1');
+        if (isScreenshotDemo()) {
+          markScreenshotDemoUi();
+          setAccess('granted');
+          setCanAskAgain(true);
+          setDisk(screenshotDemoDisk());
+          setResult(screenshotDemoScanResult());
+          setTempSize(SCREENSHOT_DEMO_TEMP_BYTES);
+          setLifetimeFreed(2_400_000_000);
+          setLifetimeItems(428);
+          setReady(true);
+          return;
+        }
       } catch {}
       try {
         setRemindersState((await remindersPref()) && (await permissionState()) === 'granted');
@@ -210,6 +223,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const requestAccess = useCallback(async () => {
+    if (isScreenshotDemo()) {
+      setAccess('granted');
+      return 'granted';
+    }
     const p = await MediaLibrary.requestPermissionsAsync(false, ['photo', 'video']);
     const a = toAccess(p);
     setAccess(a);
