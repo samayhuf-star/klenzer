@@ -10,9 +10,10 @@ export const HOME_BANNER_TITLE = 'Unlock Pro to lighten the load';
 export const DAILY_LIMIT_TITLE = 'Your storage buddy needs a break';
 export const GO_UNLIMITED = 'Go Unlimited';
 
-/** Post-onboarding is the only placement that cannot be skipped. */
+/** Onboarding paywall can be declined; free users then see ads under the session caps. */
 export function paywallCanDismiss(placement: string): boolean {
-  return placement !== 'onboarding';
+  void placement;
+  return true;
 }
 
 export const PAYWALL_PLACEMENTS = [

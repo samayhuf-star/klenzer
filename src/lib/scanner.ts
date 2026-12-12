@@ -1,6 +1,7 @@
 import * as MediaLibrary from 'expo-media-library/legacy';
 import { File } from 'expo-file-system';
 import { shouldContinueLibraryPage } from './scan-session';
+import { isScreenshotDemo, screenshotDemoScanResult } from './screenshot-demo';
 
 export type Item = {
   id: string;
@@ -83,6 +84,15 @@ export async function scanLibrary(
   onProgress: (p: Progress) => void,
   signal: { cancelled: boolean } = { cancelled: false },
 ): Promise<ScanResult> {
+  if (isScreenshotDemo()) {
+    const total = 48;
+    for (let n = 1; n <= total; n += 1) {
+      if (signal.cancelled) break;
+      onProgress({ phase: n <= 32 ? 'reading' : 'measuring', done: n, total });
+      await new Promise((r) => setTimeout(r, 8));
+    }
+    return screenshotDemoScanResult();
+  }
   const photos: MediaLibrary.Asset[] = [];
   const videos: MediaLibrary.Asset[] = [];
 
@@ -181,6 +191,7 @@ export const dupExtraCount = (groups: DuplicateGroup[]) => groups.reduce((n, g) 
 
 export async function deleteItems(items: Item[]): Promise<boolean> {
   if (!items.length) return false;
+  if (isScreenshotDemo()) return true;
   // The OS shows its own confirmation dialog; resolves false if the user cancels.
   return MediaLibrary.deleteAssetsAsync(items.map((i) => i.id));
 }

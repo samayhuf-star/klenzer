@@ -1,5 +1,6 @@
+import { Image } from 'expo-image';
 import { useEffect } from 'react';
-import { Image, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import Animated, { cancelAnimation, Easing, useAnimatedStyle, useSharedValue, withDelay, withRepeat, withSequence, withTiming } from 'react-native-reanimated';
 import { sheepAssetKey, type SheepMood } from '../lib/mascot';
 import { Sparkle } from './Sparkle';
@@ -117,7 +118,7 @@ export function Sheep({ mood = 'calm', size = 180, shedding = false }: Props) {
         </>
       )}
       <Animated.View style={motion}>
-        <AnimatedImage source={ASSETS[asset]} resizeMode="contain" style={{ width: size, height: size }} accessibilityIgnoresInvertColors />
+        <AnimatedImage source={ASSETS[asset]} contentFit="contain" style={{ width: size, height: size }} accessibilityIgnoresInvertColors />
       </Animated.View>
       {shedding && TUFTS.map((tuft) => <WoolTuft key={`${tuft.dx}-${tuft.delay}`} size={size} tuft={tuft} />)}
     </View>

@@ -16,7 +16,11 @@ import {
 } from './gating';
 import { DiskInfo, getDiskInfo, getDiskInfoSync } from './disk';
 import { Kind } from './kinds';
+import { initAds, preloadInterstitial } from './ads';
+import { logAnalyticsEvent } from './analytics';
+import { isScreenshotDemo, markScreenshotDemoUi, SCREENSHOT_DEMO_TEMP_BYTES, screenshotDemoDisk, screenshotDemoScanResult } from './screenshot-demo';
 import { initIAP, onEntitlementChange, refreshEntitlements } from './purchases';
+import { rewardedConvertActive } from './rewardedUnlock';
 import { idleScanUi, reduceScanUi, ScanUi, shouldKeepScanResult } from './scan-session';
 import { deleteItems, Item, Progress, ScanResult, scanLibrary } from './scanner';
 import { clearTemp, tempBytes } from './temp';
@@ -141,6 +145,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         allowanceRef.current = normalized;
         setAllowance(normalized);
         setPaywallPending(wall === '1');
+        if (isScreenshotDemo()) {
+          markScreenshotDemoUi();
+          setAccess('granted');
+          setCanAskAgain(true);
+          setDisk(screenshotDemoDisk());
+          setResult(screenshotDemoScanResult());
+          setTempSize(SCREENSHOT_DEMO_TEMP_BYTES);
+          setLifetimeFreed(2_400_000_000);
+          setLifetimeItems(428);
+          setReady(true);
+          return;
+        }
       } catch {}
       try {
         setRemindersState((await remindersPref()) && (await permissionState()) === 'granted');
@@ -166,6 +182,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           if (pro) {
             setPaywallPending(false);
             AsyncStorage.removeItem(KEYS.paywallPending).catch(() => {});
+          } else {
+            await initAds(false);
+            void preloadInterstitial(false);
           }
         }
       } catch {}
@@ -176,6 +195,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (pro) {
           setPaywallPending(false);
           AsyncStorage.removeItem(KEYS.paywallPending).catch(() => {});
+        } else {
+          void initAds(false);
+          void preloadInterstitial(false);
         }
       });
     })();
@@ -188,6 +210,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const finishOnboarding = useCallback(() => {
     setOnboarded(true);
     setPaywallPending(true);
+    void logAnalyticsEvent('onboarding_complete');
     AsyncStorage.multiSet([
       [KEYS.onboarded, '1'],
       [KEYS.paywallPending, '1'],
@@ -200,6 +223,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const requestAccess = useCallback(async () => {
+    if (isScreenshotDemo()) {
+      setAccess('granted');
+      return 'granted';
+    }
     const p = await MediaLibrary.requestPermissionsAsync(false, ['photo', 'video']);
     const a = toAccess(p);
     setAccess(a);
@@ -545,15 +572,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         ]);
         return;
       }
-      const d = decideGate({ isPro: isProRef.current, feature: 'convert', count: items.length, remaining: 0 });
-      if (!d.needsPaywall) {
-        router.push('/cleaning');
-        void convertLive(items, videoBytes);
-        return;
-      }
-      afterUnlockConvert.current = { items, videoBytes };
-      afterUnlock.current = null;
-      router.push({ pathname: '/paywall', params: { placement: 'convert' } });
+      void (async () => {
+        const rewarded = await rewardedConvertActive();
+        const d = decideGate({ isPro: isProRef.current || rewarded, feature: 'convert', count: items.length, remaining: 0 });
+        if (!d.needsPaywall) {
+          router.push('/cleaning');
+          void convertLive(items, videoBytes);
+          return;
+        }
+        afterUnlockConvert.current = { items, videoBytes };
+        afterUnlock.current = null;
+        router.push({ pathname: '/paywall', params: { placement: 'convert' } });
+      })();
     },
     [access, requestAccess, convertLive],
   );

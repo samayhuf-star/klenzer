@@ -2,7 +2,7 @@ import { formatBytes } from './format';
 import { consumeAllowance, dailyLimitReached, decideGate, FREE_DAILY_ACTIONS, freshAllowance, remainingFree } from './gating';
 import { mascotHook, mascotMood, STORAGE_HEAVY_MIN, STORAGE_LIGHT_MAX } from './mascot';
 import { DAILY_LIMIT_TITLE, GO_UNLIMITED, HOME_BANNER_TITLE, MAYBE_LATER, PAYWALL_PLACEMENTS, paywallCanDismiss, paywallCopy, plansForPaywall, postScanHeadline, PRESERVED_PRODUCT_IDS, purchaseCta, showStorageBanner, speechLine, TRIAL_CTA } from './paywall';
-import { RC_ENTITLEMENT } from './config';
+import { PRO_ENTITLEMENT_ID } from './config';
 import { CARE_BODY, CARE_TITLE } from './home-dashboard';
 import { ONBOARDING_SLIDES } from './onboarding-copy';
 import { PRIVACY_SECTIONS } from './privacy';
@@ -83,7 +83,7 @@ describe('paywall placements and product ids', () => {
       'com.krosz.klenzer.weekly',
       'com.krosz.klenzer.lifetime',
     ]);
-    expect(RC_ENTITLEMENT).toBe('klenzer_pro');
+    expect(PRO_ENTITLEMENT_ID).toBe('klenzer_pro');
   });
 
   it('defines all 6 placements', () => {
@@ -96,7 +96,7 @@ describe('paywall placements and product ids', () => {
       'settings',
     ]);
     expect(PAYWALL_PLACEMENTS.find((p) => p.id === 'onboarding')).toMatchObject({ cta: TRIAL_CTA, secondary: MAYBE_LATER });
-    expect(paywallCanDismiss('onboarding')).toBe(false);
+    expect(paywallCanDismiss('onboarding')).toBe(true);
     expect(paywallCanDismiss('daily-limit')).toBe(true);
     expect(paywallCanDismiss('settings')).toBe(true);
     expect(DAILY_LIMIT_TITLE).toBe('Your storage buddy needs a break');
@@ -135,14 +135,42 @@ describe('paywall placements and product ids', () => {
     expect(speechLine({ isPro: true, mood: 'heavy', limitReached: true, hasScan: true, showingPostScan: false, dismissed: [] })).toBeNull();
   });
 
-  it('keeps purchase and restore on the RevenueCat path', () => {
+  it('gates web screenshot demo behind dev and web only', () => {
+    const src = fs.readFileSync(path.join(__dirname, 'screenshot-demo.ts'), 'utf8');
+    expect(src).toContain('__DEV__');
+    expect(src).toContain("Platform.OS !== 'web'");
+    expect(src).toMatch(/EXPO_PUBLIC_SCREENSHOT_DEMO/);
+  });
+
+  it('logs Firebase onboarding and purchase funnel events', () => {
+    const src = fs.readFileSync(path.join(__dirname, 'analytics.ts'), 'utf8');
+    expect(src).toContain('onboarding_complete');
+    expect(src).toContain('onboarding_step_');
+    expect(src).toContain('paywall_shown');
+    expect(src).toContain('purchase_started');
+    expect(src).toContain('purchase_completed');
+  });
+
+  it('keeps purchase and restore on the native store path', () => {
     const src = fs.readFileSync(path.join(__dirname, 'purchases.ts'), 'utf8');
     expect(src).toContain('export async function buy');
     expect(src).toContain('export async function restore');
-    expect(src).toContain('Purchases.purchasePackage');
-    expect(src).toContain('Purchases.restorePurchases');
-    expect(src).toContain('RC_ENTITLEMENT');
+    expect(src).toContain('requestPurchase');
+    expect(src).toContain('restorePurchases');
+    expect(src).toContain('expo-iap');
+    expect(src).toContain('PRO_ENTITLEMENT_ID');
+    expect(src).not.toContain('react-native-purchases');
     expect(src).not.toContain('com.krosz.klenzer.yearly.v2');
+  });
+});
+
+describe('onboarding', () => {
+  it('has 8–10 polished slides with permission priming', () => {
+    expect(ONBOARDING_SLIDES.length).toBeGreaterThanOrEqual(8);
+    expect(ONBOARDING_SLIDES.length).toBeLessThanOrEqual(10);
+    const actions = ONBOARDING_SLIDES.map((s) => s.action);
+    expect(actions).toContain('photos');
+    expect(actions).toContain('notifications');
   });
 });
 
