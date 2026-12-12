@@ -16,7 +16,10 @@ import {
 } from './gating';
 import { DiskInfo, getDiskInfo, getDiskInfoSync } from './disk';
 import { Kind } from './kinds';
+import { initAds, preloadInterstitial } from './ads';
+import { logAnalyticsEvent } from './analytics';
 import { initIAP, onEntitlementChange, refreshEntitlements } from './purchases';
+import { rewardedConvertActive } from './rewardedUnlock';
 import { idleScanUi, reduceScanUi, ScanUi, shouldKeepScanResult } from './scan-session';
 import { deleteItems, Item, Progress, ScanResult, scanLibrary } from './scanner';
 import { clearTemp, tempBytes } from './temp';
@@ -166,6 +169,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           if (pro) {
             setPaywallPending(false);
             AsyncStorage.removeItem(KEYS.paywallPending).catch(() => {});
+          } else {
+            await initAds(false);
+            void preloadInterstitial(false);
           }
         }
       } catch {}
@@ -176,6 +182,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (pro) {
           setPaywallPending(false);
           AsyncStorage.removeItem(KEYS.paywallPending).catch(() => {});
+        } else {
+          void initAds(false);
+          void preloadInterstitial(false);
         }
       });
     })();
@@ -188,6 +197,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const finishOnboarding = useCallback(() => {
     setOnboarded(true);
     setPaywallPending(true);
+    void logAnalyticsEvent('onboarding');
     AsyncStorage.multiSet([
       [KEYS.onboarded, '1'],
       [KEYS.paywallPending, '1'],
@@ -545,15 +555,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         ]);
         return;
       }
-      const d = decideGate({ isPro: isProRef.current, feature: 'convert', count: items.length, remaining: 0 });
-      if (!d.needsPaywall) {
-        router.push('/cleaning');
-        void convertLive(items, videoBytes);
-        return;
-      }
-      afterUnlockConvert.current = { items, videoBytes };
-      afterUnlock.current = null;
-      router.push({ pathname: '/paywall', params: { placement: 'convert' } });
+      void (async () => {
+        const rewarded = await rewardedConvertActive();
+        const d = decideGate({ isPro: isProRef.current || rewarded, feature: 'convert', count: items.length, remaining: 0 });
+        if (!d.needsPaywall) {
+          router.push('/cleaning');
+          void convertLive(items, videoBytes);
+          return;
+        }
+        afterUnlockConvert.current = { items, videoBytes };
+        afterUnlock.current = null;
+        router.push({ pathname: '/paywall', params: { placement: 'convert' } });
+      })();
     },
     [access, requestAccess, convertLive],
   );

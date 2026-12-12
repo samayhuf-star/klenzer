@@ -7,6 +7,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AnimatedSplash } from '../components/AnimatedSplash';
+import { AppOpenAds } from '../components/AppOpenAds';
+import { initAnalytics } from '../lib/analytics';
 import { initOneSignal } from '../lib/push';
 import { StoreProvider, useStore } from '../lib/store';
 import { colors } from '../theme';
@@ -25,7 +27,7 @@ function PaywallGate() {
 }
 
 function Shell() {
-  const { ready, onboarded } = useStore();
+  const { ready, onboarded, isPro } = useStore();
   const [fontsLoaded, fontError] = useFonts({ Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold, Fraunces_700Bold });
   const [splashDone, setSplashDone] = useState(false);
   const done = useCallback(() => setSplashDone(true), []);
@@ -35,6 +37,7 @@ function Shell() {
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
       <StatusBar style="dark" />
       <PaywallGate />
+      <AppOpenAds isSubscriber={isPro} onboarded={onboarded} />
       {loaded && ready && (
         <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: 'transparent' }, animation: 'slide_from_right' }}>
           <Stack.Protected guard={!onboarded}>
@@ -60,6 +63,7 @@ function Shell() {
 export default function RootLayout() {
   useEffect(() => {
     initOneSignal();
+    void initAnalytics();
   }, []);
 
   return (

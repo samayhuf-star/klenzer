@@ -13,6 +13,7 @@
       "supportsTablet": false,
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
+        "NSUserTrackingUsageDescription": "Klenzer uses this to show relevant ads to free users. Pro subscribers do not see ads.",
         "UIBackgroundModes": [
           "remote-notification"
         ]
@@ -117,7 +118,33 @@
           }
         }
       ],
-      "expo-web-browser"
+      "expo-web-browser",
+      "expo-iap",
+      [
+        "@react-native-firebase/app",
+        {
+          "android": {
+            "googleServicesFile": "./config/firebase/google-services.json"
+          },
+          "ios": {
+            "googleServicesFile": "./config/firebase/GoogleService-Info.plist"
+          }
+        }
+      ],
+      "@react-native-firebase/analytics",
+      [
+        "react-native-google-mobile-ads",
+        {
+          "androidAppId": "ca-app-pub-3940256099942544~3347511713",
+          "iosAppId": "ca-app-pub-3940256099942544~1458002511"
+        }
+      ],
+      [
+        "expo-tracking-transparency",
+        {
+          "userTrackingPermission": "Klenzer uses this to show relevant ads to free users. Pro subscribers do not see ads."
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true

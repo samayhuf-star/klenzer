@@ -5,6 +5,7 @@ import { ReactNode, useCallback, useEffect, useState } from 'react';
 import { Alert, Platform, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { HomeBannerAd, ToolsNativeAd } from '../components/AdMobHome';
 import { Button } from '../components/Button';
 import { CountUp } from '../components/CountUp';
 import { PastelScreen } from '../components/PastelScreen';
@@ -258,6 +259,7 @@ export default function Home() {
           <Animated.View entering={FadeInDown.delay(80)} style={{ gap: 12 }}>
             <Category kind="duplicates" icon="copy" tone={colors.blue} soft={colors.blueSoft} title="Duplicates and near-identical" count={dupExtraCount(result.duplicates)} bytes={dupReclaimable(result.duplicates)} hint="Photos taken at the same moment, same size" />
             <Category kind="screenshots" icon="phone-portrait" tone={colors.violet} soft={colors.violetSoft} title="Screenshots" count={result.screenshots.length} bytes={sum(result.screenshots)} hint="Review and clear the ones you do not need" />
+            <ToolsNativeAd isSubscriber={isPro} />
             <Category kind="videos" icon="videocam" tone={colors.amber} soft={colors.amberSoft} title="Large videos" count={result.largeVideos.length} bytes={sum(result.largeVideos)} hint="Videos over 100 MB, biggest first" />
             {Platform.OS === 'ios' && (
               <Category kind="live" icon={KINDS.live.icon} tone={KINDS.live.tone} soft={KINDS.live.soft} title={KINDS.live.title} count={result.livePhotos.length} bytes={sum(result.livePhotos)} hint="Photos that also store a short video clip" />
@@ -311,6 +313,7 @@ export default function Home() {
             </Text>
           </View>
         )}
+        <HomeBannerAd isSubscriber={isPro} />
       </ScrollView>
       {chrome.showTabs && (
         <View testID="home-tabs" style={[styles.tabs, { paddingBottom: Math.max(insets.bottom, 10) }]}>

@@ -12,6 +12,8 @@ import { Sheep } from '../components/Sheep';
 import { PRIVACY_URL, TERMS_URL } from '../lib/config';
 import { formatBytes } from '../lib/format';
 import { MAYBE_LATER, paywallCanDismiss, paywallCopy, plansForPaywall, purchaseCta, TRIAL_CTA, displayPrice, planTitle } from '../lib/paywall';
+import { logAnalyticsEvent } from '../lib/analytics';
+import { markPaywallOrPurchasePrompt } from '../lib/ads';
 import { buy, loadPlans, PLANS_UNAVAILABLE_MESSAGE, restore, type PlansLoad } from '../lib/purchases';
 import { reclaimableBytes } from '../lib/reclaim';
 import { useStore } from '../lib/store';
@@ -57,6 +59,11 @@ export default function Paywall() {
   const canDismiss = paywallCanDismiss(placement);
 
   useEffect(() => {
+    void logAnalyticsEvent('paywall_shown', { placement });
+    markPaywallOrPurchasePrompt();
+  }, [placement]);
+
+  useEffect(() => {
     if (canDismiss) return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => true);
     return () => sub.remove();
@@ -72,9 +79,12 @@ export default function Paywall() {
   const purchase = async () => {
     if (!chosen || busy) return;
     setBusy(true);
+    markPaywallOrPurchasePrompt();
+    void logAnalyticsEvent('purchase_started', { product_id: chosen.id, placement });
     const r = await buy(chosen);
     setBusy(false);
     if (r === 'purchased') {
+      void logAnalyticsEvent('purchase_completed', { product_id: chosen.id, placement });
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
       clearPaywallPending();
       completeUnlock();
