@@ -4,14 +4,9 @@ The following files are **gitignored** and were not present in this workspace wh
 
 ## Firebase (`config/firebase/`)
 
-Place both platform config files from the Firebase console (Project settings → Your apps):
+Committed for EAS builds: **krosz-apps** project (`GoogleService-Info.plist` + `google-services.json`). Local clones still list this folder in `.gitignore`; use `git add -f config/firebase/` if you replace the files.
 
-| File | Purpose |
-|------|---------|
-| `config/firebase/google-services.json` | Android Firebase + Analytics |
-| `config/firebase/GoogleService-Info.plist` | iOS Firebase + Analytics |
-
-`app.json` points the `@react-native-firebase/app` config plugin at these paths. Without them, **prebuild fails** and analytics events (`onboarding_step_N`, `onboarding_complete`, `paywall_shown`, `purchase_started`, `purchase_completed`) stay no-ops at runtime.
+`app.json` points the `@react-native-firebase/app` config plugin at these paths. Without them, **prebuild fails** and analytics events stay no-ops at runtime.
 
 ## AdMob
 
