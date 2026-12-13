@@ -11,6 +11,7 @@ import { PressableScale } from '../../components/PressableScale';
 import { formatBytes, formatDate, formatDuration } from '../../lib/format';
 import { FREE_DAILY_ACTIONS, remainingLine } from '../../lib/gating';
 import { dupExtras, Item } from '../../lib/scanner';
+import { showRewardedForConvert } from '../../lib/ads';
 import { useStore } from '../../lib/store';
 import { colors, fonts, radius } from '../../theme';
 
@@ -156,14 +157,30 @@ export default function Review() {
 
       <View style={[styles.bar, { paddingBottom: insets.bottom + 12 }]}>
         {kind === 'live' && Platform.OS === 'ios' && (
-          <Button
-            variant="light"
-            disabled={chosen.length === 0}
-            icon={<Ionicons name="aperture" size={18} color={colors.ink} />}
-            label={chosen.length ? `Convert to still${chosenVideoBytes ? ` · ${formatBytes(chosenVideoBytes)}` : ''}` : 'Select items to convert'}
-            onPress={doConvert}
-            accessibilityLabel="Convert to still"
-          />
+          <>
+            <Button
+              variant="light"
+              disabled={chosen.length === 0}
+              icon={<Ionicons name="aperture" size={18} color={colors.ink} />}
+              label={chosen.length ? `Convert to still${chosenVideoBytes ? ` · ${formatBytes(chosenVideoBytes)}` : ''}` : 'Select items to convert'}
+              onPress={doConvert}
+              accessibilityLabel="Convert to still"
+            />
+            {!isPro && (
+              <Button
+                variant="ghost"
+                disabled={chosen.length === 0}
+                label="Watch a short ad · unlock convert for 24h"
+                onPress={() => {
+                  void (async () => {
+                    const r = await showRewardedForConvert(false);
+                    if (r === 'granted') doConvert();
+                    else if (r === 'unavailable') Alert.alert('Ad unavailable', 'Try again later or unlock Pro for unlimited convert.');
+                  })();
+                }}
+              />
+            )}
+          </>
         )}
         <Button
           variant="danger"

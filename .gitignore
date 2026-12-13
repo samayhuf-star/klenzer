@@ -33,6 +33,9 @@ yarn-error.*
 # local env files
 .env*.local
 
+# Firebase (see MISSING_CONFIG.md)
+config/firebase/
+
 # typescript
 *.tsbuildinfo
 

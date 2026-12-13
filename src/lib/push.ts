@@ -87,6 +87,7 @@ export async function syncPush(notificationsOn: boolean): Promise<void> {
     if (consented) {
       sdk.setConsentGiven(true);
       sdk.User.pushSubscription.optIn();
+      sdk.User.addTags({ klenzer_remote_daily_cap: '3', klenzer_remote_daily_min: '2' });
     } else {
       sdk.User.pushSubscription.optOut();
       sdk.setConsentGiven(false);

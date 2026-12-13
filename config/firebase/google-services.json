@@ -1,0 +1,143 @@
+{
+  "project_info": {
+    "project_number": "313917429867",
+    "project_id": "krosz-apps",
+    "storage_bucket": "krosz-apps.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:313917429867:android:c50cf122b1f6599110f92e",
+        "android_client_info": {
+          "package_name": "com.krosz.klenzer"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAQCJ0NESV9ijf6XQB3KcKHvf5G_LYTJXA"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:313917429867:android:b2b96c71e87515d510f92e",
+        "android_client_info": {
+          "package_name": "com.samay.alarmklock"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAQCJ0NESV9ijf6XQB3KcKHvf5G_LYTJXA"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:313917429867:android:595dc09e8611b40a10f92e",
+        "android_client_info": {
+          "package_name": "com.samay.ank"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAQCJ0NESV9ijf6XQB3KcKHvf5G_LYTJXA"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:313917429867:android:660063c4e18fa7dc10f92e",
+        "android_client_info": {
+          "package_name": "com.samay.hisaab"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAQCJ0NESV9ijf6XQB3KcKHvf5G_LYTJXA"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:313917429867:android:add51474eed8868310f92e",
+        "android_client_info": {
+          "package_name": "com.samay.stargaze"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAQCJ0NESV9ijf6XQB3KcKHvf5G_LYTJXA"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:313917429867:android:34cf315f097538f710f92e",
+        "android_client_info": {
+          "package_name": "com.samayvashsht.momentummen"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAQCJ0NESV9ijf6XQB3KcKHvf5G_LYTJXA"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:313917429867:android:fd9857a2e2e6de7310f92e",
+        "android_client_info": {
+          "package_name": "com.samayvashsht.momentumwomen"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAQCJ0NESV9ijf6XQB3KcKHvf5G_LYTJXA"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

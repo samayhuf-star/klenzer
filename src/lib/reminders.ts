@@ -7,13 +7,12 @@ import { disablePush, enablePush, syncPush } from './push';
 /**
  * Local, on-device reminders. These are scheduled by the phone itself and need no server.
  * Remote push (OneSignal) is separate and lives in ./push; it is switched by the same opt-in.
- * Reminders are opt-in, capped, and pushed back every time the user opens the app, so people who
- * use Klenzer regularly are not nagged and lapsed users hear from us only a handful of times.
+ * Reminders are opt-in. Locally we schedule at most two helpful nudges per day (morning + evening).
+ * OneSignal handles additional remote tips — cap journeys in the dashboard to 2–3 helpful messages per day.
  */
 const KEY = 'klenzer.reminders.v1';
 const CHANNEL = 'reminders';
-const HOUR = 10; // local time: late enough to be polite
-const DAYS_AFTER_LAST_OPEN = [2, 5, 10, 21, 45];
+const DAILY_REMINDER_HOURS = [10, 18];
 
 const COPY = [
   { title: 'Quick tidy?', body: 'A 1-minute scan can show new duplicates and screenshots piling up in your camera roll.' },
@@ -50,10 +49,10 @@ export async function permissionState(): Promise<'granted' | 'denied' | 'undeter
   }
 }
 
-const at = (daysFromNow: number) => {
+const at = (daysFromNow: number, hour: number) => {
   const d = new Date();
   d.setDate(d.getDate() + daysFromNow);
-  d.setHours(HOUR, 0, 0, 0);
+  d.setHours(hour, 0, 0, 0);
   return d;
 };
 
@@ -75,14 +74,21 @@ export async function scheduleReminders(opts: { pendingBytes?: number } = {}): P
           title: 'Finish freeing your space',
           body: `${formatBytes(opts.pendingBytes)} is still in Recently Deleted. Empty it in Photos to get the space back.`,
         },
-        trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: at(1), channelId },
+        trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: at(1, DAILY_REMINDER_HOURS[0]), channelId },
       });
     }
-    for (let i = 0; i < DAYS_AFTER_LAST_OPEN.length; i++) {
-      await Notifications.scheduleNotificationAsync({
-        content: COPY[i % COPY.length],
-        trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: at(DAYS_AFTER_LAST_OPEN[i]), channelId },
-      });
+    for (let day = 0; day < 3; day++) {
+      for (let h = 0; h < DAILY_REMINDER_HOURS.length; h++) {
+        const d = new Date();
+        d.setDate(d.getDate() + day);
+        d.setHours(DAILY_REMINDER_HOURS[h], 0, 0, 0);
+        if (d.getTime() <= Date.now()) continue;
+        const copy = COPY[(day * DAILY_REMINDER_HOURS.length + h) % COPY.length];
+        await Notifications.scheduleNotificationAsync({
+          content: copy,
+          trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: d, channelId },
+        });
+      }
     }
   } catch {}
 }

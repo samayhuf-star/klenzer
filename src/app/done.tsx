@@ -10,16 +10,21 @@ import { CountUp } from '../components/CountUp';
 import { PastelScreen } from '../components/PastelScreen';
 import { Sheep } from '../components/Sheep';
 import { formatBytes } from '../lib/format';
+import { maybeShowInterstitial } from '../lib/ads';
 import { useStore } from '../lib/store';
 import { colors, fonts } from '../theme';
 
 const IOS = Platform.OS === 'ios';
 
 export default function Done() {
-  const { lastFreed, lifetimeFreed, pending, openPhotos, reminders, setReminders } = useStore();
+  const { lastFreed, lifetimeFreed, pending, openPhotos, reminders, setReminders, isPro } = useStore();
   const [asked, setAsked] = useState(false);
   const insets = useSafeAreaInsets();
   const converting = lastFreed?.action === 'convert';
+
+  useEffect(() => {
+    void maybeShowInterstitial(isPro, 'done');
+  }, [isPro]);
 
   useEffect(() => {
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
