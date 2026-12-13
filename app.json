@@ -50,7 +50,8 @@
       },
       "entitlements": {
         "aps-environment": "production"
-      }
+      },
+      "googleServicesFile": "./config/firebase/GoogleService-Info.plist"
     },
     "android": {
       "package": "com.krosz.klenzer",
@@ -73,7 +74,8 @@
         "android.permission.READ_MEDIA_IMAGES",
         "android.permission.READ_MEDIA_VIDEO",
         "android.permission.POST_NOTIFICATIONS"
-      ]
+      ],
+      "googleServicesFile": "./config/firebase/google-services.json"
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -115,6 +117,9 @@
           "android": {
             "enableMinifyInReleaseBuilds": true,
             "enableShrinkResourcesInReleaseBuilds": true
+          },
+          "ios": {
+            "useFrameworks": "dynamic"
           }
         }
       ],
@@ -152,12 +157,12 @@
     "extra": {
       "router": {},
       "eas": {
-        "projectId": "c6034b7f-62d6-487e-aff1-f013636ae0b5"
+        "projectId": "22949911-dfdc-4169-98da-745016bf6492"
       },
       "privacyPolicyUrl": "https://klenzer.online/klenzer-app/privacy/",
       "oneSignalAppId": "6849a926-8ea6-4413-8531-b6fab30ce812"
     },
-    "owner": "krosz-ios",
+    "owner": "kroszsupports-team",
     "description": "Klenzer is a private, on-device photo clutter cleaner. It finds duplicate photos, screenshots and large videos, and deletes only what you choose."
   }
 }
