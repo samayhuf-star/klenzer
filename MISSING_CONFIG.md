@@ -13,9 +13,9 @@ Place both platform config files from the Firebase console (Project settings →
 
 `app.json` points the `@react-native-firebase/app` config plugin at these paths. Without them, **prebuild fails** and analytics events (`onboarding_step_N`, `onboarding_complete`, `paywall_shown`, `purchase_started`, `purchase_completed`) stay no-ops at runtime.
 
-## AdMob production IDs
+## AdMob
 
-`admob.config.ts` ships with **Google test ad unit IDs** (each marked `TEST — replace with real`). Replace them before release, or override via Firebase Remote Config keys:
+**Ad units:** Production unit IDs live in `admob.config.ts` under `ADMOB_UNITS`. `__DEV__` builds use Google’s official test units; release builds use production defaults. Optional Firebase Remote Config overrides (same in dev and release):
 
 - `admob_banner_unit_id`
 - `admob_interstitial_unit_id`
@@ -24,6 +24,8 @@ Place both platform config files from the Firebase console (Project settings →
 - `admob_app_open_unit_id`
 - `admob_fullscreen_interval_ms` (default `180000`)
 - `admob_fullscreen_session_cap` (default `3`)
+
+**AdMob app IDs (`~…`):** Still Google **test** placeholders in `admob.config.ts` (`ADMOB_APP_IDS`) and `app.json` → `react-native-google-mobile-ads` plugin (`androidAppId` / `iosAppId`). Replace both with your Klenzer iOS/Android AdMob app IDs from the AdMob console when you have them.
 
 ## Store screenshots (web demo)
 

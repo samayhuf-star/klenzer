@@ -1,6 +1,12 @@
 import { Platform } from 'react-native';
-import { ADMOB_CAPS_DEFAULT, ADMOB_UNITS } from '../../admob.config';
+import { ADMOB_CAPS_DEFAULT, ADMOB_TEST_UNITS, ADMOB_UNITS } from '../../admob.config';
 import { ensureFirebaseReady } from './firebaseConfig';
+
+declare const __DEV__: boolean | undefined;
+
+function defaultUnitMap() {
+  return typeof __DEV__ !== 'undefined' && __DEV__ === true ? ADMOB_TEST_UNITS : ADMOB_UNITS;
+}
 
 export type AdCaps = {
   fullscreenIntervalMs: number;
@@ -17,12 +23,13 @@ export type AdUnitIds = {
 
 const DEFAULT_UNITS = (): AdUnitIds => {
   const p = Platform.OS === 'ios' ? 'ios' : 'android';
+  const units = defaultUnitMap();
   return {
-    banner: ADMOB_UNITS.banner[p],
-    interstitial: ADMOB_UNITS.interstitial[p],
-    rewarded: ADMOB_UNITS.rewarded[p],
-    native: ADMOB_UNITS.native[p],
-    appOpen: ADMOB_UNITS.appOpen[p],
+    banner: units.banner[p],
+    interstitial: units.interstitial[p],
+    rewarded: units.rewarded[p],
+    native: units.native[p],
+    appOpen: units.appOpen[p],
   };
 };
 
