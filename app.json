@@ -16,7 +16,8 @@
         "NSUserTrackingUsageDescription": "Klenzer uses this to show relevant ads to free users. Pro subscribers do not see ads.",
         "UIBackgroundModes": [
           "remote-notification"
-        ]
+        ],
+        "NSLocationWhenInUseUsageDescription": "Klenzer does not use your location. This notice is included because the advertising SDK in the app can access location if you allow it."
       },
       "privacyManifests": {
         "NSPrivacyAccessedAPITypes": [
@@ -46,6 +47,11 @@
               "35F9.1"
             ]
           }
+        ],
+        "NSPrivacyTracking": true,
+        "NSPrivacyTrackingDomains": [
+          "googleads.g.doubleclick.net",
+          "pagead2.googlesyndication.com"
         ]
       },
       "entitlements": {
@@ -141,7 +147,49 @@
         "react-native-google-mobile-ads",
         {
           "androidAppId": "ca-app-pub-1744216572388334~7303268657",
-          "iosAppId": "ca-app-pub-1744216572388334~1971050927"
+          "iosAppId": "ca-app-pub-1744216572388334~1971050927",
+          "skAdNetworkItems": [
+            "cstr6suwn9.skadnetwork",
+            "4fzdc2evr5.skadnetwork",
+            "2fnua5tdw4.skadnetwork",
+            "ydx93a7ass.skadnetwork",
+            "p78axxw29g.skadnetwork",
+            "v72qych5uu.skadnetwork",
+            "ludvb6z3bs.skadnetwork",
+            "cp8zw746q7.skadnetwork",
+            "3sh42y64q3.skadnetwork",
+            "c6k4g5qg8m.skadnetwork",
+            "s39g8k73mm.skadnetwork",
+            "wg4vff78zm.skadnetwork",
+            "3qy4746246.skadnetwork",
+            "f38h382jlk.skadnetwork",
+            "hs6bdukanm.skadnetwork",
+            "mlmmfzh3r3.skadnetwork",
+            "v4nxqhlyqp.skadnetwork",
+            "wzmmz9fp6w.skadnetwork",
+            "su67r6k2v3.skadnetwork",
+            "yclnxrl5pm.skadnetwork",
+            "t38b2kh725.skadnetwork",
+            "7ug5zh24hu.skadnetwork",
+            "gta9lk7p23.skadnetwork",
+            "vutu7akeur.skadnetwork",
+            "y5ghdn5j9k.skadnetwork",
+            "v9wttpbfk9.skadnetwork",
+            "n38lu8286q.skadnetwork",
+            "47vhws6wlr.skadnetwork",
+            "kbd757ywx3.skadnetwork",
+            "9t245vhmpl.skadnetwork",
+            "a2p9lx4jpn.skadnetwork",
+            "22mmun2rn5.skadnetwork",
+            "44jx6755aq.skadnetwork",
+            "feyaarzu9v.skadnetwork",
+            "4dzt52r2t5.skadnetwork",
+            "5lm9lj6jb7.skadnetwork",
+            "424m5254lk.skadnetwork",
+            "ppxm28t8ap.skadnetwork",
+            "uw77j35x4d.skadnetwork",
+            "mtkv5yulc7.skadnetwork"
+          ]
         }
       ],
       [
