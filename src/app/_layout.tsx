@@ -9,6 +9,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AnimatedSplash } from '../components/AnimatedSplash';
 import { AppOpenAds } from '../components/AppOpenAds';
 import { initAnalytics } from '../lib/analytics';
+import { prefetchPlansAtLaunch } from '../lib/purchases';
 import { markScreenshotDemoUi } from '../lib/screenshot-demo';
 import { initOneSignal } from '../lib/push';
 import { StoreProvider, useStore } from '../lib/store';
@@ -64,6 +65,7 @@ function Shell() {
 export default function RootLayout() {
   useEffect(() => {
     markScreenshotDemoUi();
+    prefetchPlansAtLaunch();
     initOneSignal();
     void initAnalytics();
   }, []);

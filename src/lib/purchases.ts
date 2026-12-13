@@ -13,8 +13,18 @@ import {
   type Product,
 } from 'expo-iap';
 import { PRO_ENTITLEMENT_ID } from './config';
-import { defaultPlanKind, PRODUCT_CATALOG, productIds, type PlanKind, type ProductDef } from './products';
 import { isStoreDemo } from './demo';
+import {
+  applyPlansSnapshot,
+  fallbackPlansLoad,
+  getPlansSnapshotSync,
+  hydratePlansCacheFromStorage,
+  plansLoadFromProducts,
+  subscribePlans,
+  type Plan,
+  type PlansLoad,
+} from './paywallPlans';
+import { defaultPlanKind, PRODUCT_CATALOG, productIds, type PlanKind } from './products';
 
 /**
  * Native StoreKit 2 (iOS) and Google Play Billing (Android) via expo-iap.
@@ -25,15 +35,10 @@ const LOG = '[klenzer-purchases]';
 export type { PlanKind };
 export { defaultPlanKind, PRODUCT_CATALOG };
 
-export type Plan = ProductDef & {
-  price: string;
-  product: Product | null;
-  pkg: null;
-  trialDays: number | null;
-};
+export type { Plan, PlansLoad } from './paywallPlans';
+export { getPlansSnapshotSync, subscribePlans };
 
 export type BuyResult = 'purchased' | 'cancelled' | 'pending' | 'error';
-export type PlansLoad = { plans: Plan[]; error: string | null };
 export type RestoreResult = 'restored' | 'none' | 'cancelled' | 'error';
 
 const STORE_NAME = Platform.OS === 'ios' ? 'App Store' : 'Google Play';
@@ -61,14 +66,6 @@ const logErr = (where: string, e: unknown) => {
   debug.lastError = `${where} ${String(err?.code ?? '')} ${err?.message ?? ''}`.trim();
   debugListeners.forEach((cb) => cb(getStoreDebug()));
 };
-
-function trialDaysFromProduct(product: Product | null, def: ProductDef): number | null {
-  if (!product || def.type !== 'subs') return null;
-  const iosTrial = (product as { introductoryPriceNumberOfPeriodsIOS?: number }).introductoryPriceNumberOfPeriodsIOS;
-  if (iosTrial && iosTrial > 0) return 7;
-  if (def.kind === 'yearly') return 7;
-  return null;
-}
 
 export function hasProFromProductIds(ids: readonly string[]): boolean {
   const set = new Set(productIds());
@@ -127,6 +124,8 @@ async function connect(): Promise<boolean> {
 const LEGACY_KEY = 'klenzer.iap.legacySynced.v1';
 
 export async function initIAP(): Promise<boolean> {
+  void hydratePlansCacheFromStorage();
+  prefetchPlansAtLaunch();
   if (isStoreDemo()) return false;
   if (!(await connect())) return false;
   try {
@@ -148,45 +147,58 @@ export function onEntitlementChange(cb: (isPro: boolean) => void): () => void {
 
 const wait = (ms: number) => new Promise((res) => setTimeout(res, ms));
 
-export async function loadPlans(): Promise<PlansLoad> {
+let prefetchInFlight: Promise<PlansLoad> | null = null;
+
+async function fetchStoreProducts(): Promise<Product[]> {
+  const subs = await fetchProducts({ skus: productIds('subs'), type: 'subs' });
+  const inApp = await fetchProducts({ skus: productIds('in-app'), type: 'in-app' });
+  return [...(subs ?? []), ...(inApp ?? [])] as Product[];
+}
+
+async function refreshPlansFromStore(): Promise<PlansLoad> {
   if (isStoreDemo()) {
-    const priceFor = (kind: PlanKind) => (kind === 'yearly' ? '$29.99' : kind === 'monthly' ? '$5.99' : kind === 'weekly' ? '$2.99' : '$39.99');
-    return {
-      plans: PRODUCT_CATALOG.map((def) => ({ ...def, price: priceFor(def.kind), product: null, pkg: null, trialDays: def.type === 'subs' ? 7 : null })),
-      error: null,
-    };
+    const load = fallbackPlansLoad();
+    applyPlansSnapshot(load);
+    return load;
   }
-  if (!(await connect())) return { plans: [], error: PLANS_UNAVAILABLE_MESSAGE };
+  if (!(await connect())) return getPlansSnapshotSync();
 
   let products: Product[] = [];
   for (const delay of [0, 1200, 2500]) {
     if (delay) await wait(delay);
     try {
-      const subs = await fetchProducts({ skus: productIds('subs'), type: 'subs' });
-      const inApp = await fetchProducts({ skus: productIds('in-app'), type: 'in-app' });
-      products = [...(subs ?? []), ...(inApp ?? [])] as Product[];
+      products = await fetchStoreProducts();
       if (products.length) break;
     } catch (e) {
       logErr('fetchProducts', e);
     }
   }
-  if (!products.length) return { plans: [], error: PLANS_UNAVAILABLE_MESSAGE };
+  if (!products.length) return getPlansSnapshotSync();
+  return plansLoadFromProducts(products);
+}
 
-  const byId = new Map(products.map((p) => [p.id, p]));
-  const plans: Plan[] = [];
-  for (const def of PRODUCT_CATALOG) {
-    const product = byId.get(def.id);
-    if (!product) continue;
-    const days = trialDaysFromProduct(product, def);
-    plans.push({
-      ...def,
-      price: product.displayPrice,
-      product,
-      pkg: null,
-      trialDays: days,
-    });
+/** Background prefetch: connect + fetch products; updates cache and AsyncStorage. */
+export function prefetchPlansAtLaunch(): void {
+  void hydratePlansCacheFromStorage();
+  if (prefetchInFlight) return;
+  if (isStoreDemo()) {
+    applyPlansSnapshot(fallbackPlansLoad());
+    return;
   }
-  return plans.length ? { plans, error: null } : { plans: [], error: PLANS_UNAVAILABLE_MESSAGE };
+  prefetchInFlight = refreshPlansFromStore().finally(() => {
+    prefetchInFlight = null;
+  });
+}
+
+export async function loadPlans(): Promise<PlansLoad> {
+  if (prefetchInFlight) return prefetchInFlight;
+  return refreshPlansFromStore();
+}
+
+async function resolvePlanForPurchase(plan: Plan): Promise<Plan | null> {
+  if (plan.product) return plan;
+  const refreshed = await refreshPlansFromStore();
+  return refreshed.plans.find((p) => p.id === plan.id) ?? null;
 }
 
 const isCancel = (e: unknown) => {
@@ -196,10 +208,12 @@ const isCancel = (e: unknown) => {
 };
 
 export async function buy(plan: Plan, _replaceProductId?: string | null): Promise<BuyResult> {
-  if (!(await connect()) || !plan.product) return 'error';
+  if (!(await connect())) return 'error';
+  const resolved = await resolvePlanForPurchase(plan);
+  if (!resolved?.product) return 'error';
   try {
-    const sku = plan.id;
-    const type = plan.type === 'subs' ? 'subs' : 'in-app';
+    const sku = resolved.id;
+    const type = resolved.type === 'subs' ? 'subs' : 'in-app';
     await requestPurchase({
       request: {
         apple: { sku },

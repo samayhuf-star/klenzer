@@ -143,12 +143,16 @@ describe('paywall placements and product ids', () => {
   });
 
   it('logs Firebase onboarding and purchase funnel events', () => {
-    const src = fs.readFileSync(path.join(__dirname, 'analytics.ts'), 'utf8');
-    expect(src).toContain('onboarding_complete');
-    expect(src).toContain('onboarding_step_');
-    expect(src).toContain('paywall_shown');
-    expect(src).toContain('purchase_started');
-    expect(src).toContain('purchase_completed');
+    const analyticsSrc = fs.readFileSync(path.join(__dirname, 'analytics.ts'), 'utf8');
+    expect(analyticsSrc).toContain('onboarding_complete');
+    expect(analyticsSrc).toContain('onboarding_step_');
+    expect(analyticsSrc).toContain('paywall_shown');
+    expect(analyticsSrc).toContain('purchase_started');
+    expect(analyticsSrc).toContain('purchase_completed');
+    const paywallSrc = fs.readFileSync(path.join(__dirname, '../app/paywall.tsx'), 'utf8');
+    expect(paywallSrc).toContain('load_ms');
+    expect(paywallSrc).not.toContain('Loading prices from');
+    expect(paywallSrc).toContain('getPlansSnapshotSync');
   });
 
   it('keeps purchase and restore on the native store path', () => {
