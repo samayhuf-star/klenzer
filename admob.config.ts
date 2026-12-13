@@ -7,8 +7,8 @@ export const ADMOB_PUBLISHER_PREFIX = 'ca-app-pub-1744216572388334';
 
 /** App IDs for the config plugin / consent — replace `~…` when you have AdMob app IDs from the console. */
 export const ADMOB_APP_IDS = {
-  /** TEST placeholder — update `app.json` react-native-google-mobile-ads plugin to match */
-  ios: 'ca-app-pub-3940256099942544~1458002511',
+  /** Pending AdMob console verification */
+  ios: 'ca-app-pub-1744216572388334~1971050927',
   android: 'ca-app-pub-1744216572388334~7303268657',
 } as const;
 

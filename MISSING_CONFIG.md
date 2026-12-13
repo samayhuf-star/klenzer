@@ -25,7 +25,7 @@ Place both platform config files from the Firebase console (Project settings →
 - `admob_fullscreen_interval_ms` (default `180000`)
 - `admob_fullscreen_session_cap` (default `3`)
 
-**AdMob app IDs (`~…`):** Android is set (`ca-app-pub-1744216572388334~7303268657` in `ADMOB_APP_IDS` and `app.json` → `react-native-google-mobile-ads` `androidAppId`). **iOS is still pending** — `ADMOB_APP_IDS.ios` and `app.json` `iosAppId` remain Google test placeholders until you add the Klenzer iOS AdMob app ID from the console.
+**AdMob app IDs (`~…`):** Set in `ADMOB_APP_IDS` and `app.json` → `react-native-google-mobile-ads` plugin: Android `ca-app-pub-1744216572388334~7303268657`, iOS `ca-app-pub-1744216572388334~1971050927` (**pending AdMob console verification**).
 
 ## Store screenshots (web demo)
 
