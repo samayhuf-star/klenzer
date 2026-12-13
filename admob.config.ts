@@ -9,8 +9,7 @@ export const ADMOB_PUBLISHER_PREFIX = 'ca-app-pub-1744216572388334';
 export const ADMOB_APP_IDS = {
   /** TEST placeholder — update `app.json` react-native-google-mobile-ads plugin to match */
   ios: 'ca-app-pub-3940256099942544~1458002511',
-  /** TEST placeholder — update `app.json` react-native-google-mobile-ads plugin to match */
-  android: 'ca-app-pub-3940256099942544~3347511713',
+  android: 'ca-app-pub-1744216572388334~7303268657',
 } as const;
 
 /** Official Google sample ad units — used only when `__DEV__` is true. */
