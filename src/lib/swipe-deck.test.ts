@@ -1,19 +1,4 @@
-import { sheepAssetKey } from './mascot';
 import { applySwipe, collectLibraryPhotos, displayUri, emptySwipeProgress, SWIPE_CUES, SWIPE_EMPTY, swipeDeck, swipeEmptyState, swipeScreenMode, undoSwipe } from './swipe-deck';
-
-describe('illustrated sheep assets', () => {
-  it('maps every mood onto the three PNGs', () => {
-    expect(sheepAssetKey('light')).toBe('happy');
-    expect(sheepAssetKey('happy')).toBe('happy');
-    expect(sheepAssetKey('celebrating')).toBe('happy');
-    expect(sheepAssetKey('calm')).toBe('calm');
-    expect(sheepAssetKey('normal')).toBe('calm');
-    expect(sheepAssetKey('scanning')).toBe('calm');
-    expect(sheepAssetKey('heavy')).toBe('heavy');
-    expect(sheepAssetKey('stressed')).toBe('heavy');
-    expect(sheepAssetKey('cluttered')).toBe('heavy');
-  });
-});
 
 describe('swipe empty state', () => {
   const photo = { id: 'a', uri: 'file://a', filename: 'a.jpg', size: 10 };
@@ -38,7 +23,7 @@ describe('swipe empty state', () => {
     expect(swipeEmptyState(true, deck.length, false)).toBe('deck');
   });
 
-  it('loads library pages itself and does not stay on the scan sheep once photos exist', async () => {
+  it('loads library pages itself and does not stay on the loading state once photos exist', async () => {
     expect(displayUri('ph://ABC', null)).toBe('ph://ABC');
     expect(displayUri('ph://ABC', 'file:///var/mobile/a.jpg')).toBe('file:///var/mobile/a.jpg');
     expect(displayUri('ph://ABC', '/var/mobile/a.jpg')).toBe('file:///var/mobile/a.jpg');

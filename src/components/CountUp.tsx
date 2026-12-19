@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { StyleProp, Text, TextStyle } from 'react-native';
+import { StyleProp, TextStyle } from 'react-native';
+import { Text } from './AppText';
 
 type Props = { value: number; format: (n: number) => string; style?: StyleProp<TextStyle>; duration?: number };
 

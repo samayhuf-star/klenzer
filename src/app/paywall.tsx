@@ -1,30 +1,35 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
+import { LinearGradient } from 'expo-linear-gradient';
 import { router, useLocalSearchParams } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Alert, BackHandler, Platform, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Alert, BackHandler, Platform, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Text } from '../components/AppText';
 import { Button } from '../components/Button';
-import { PastelScreen } from '../components/PastelScreen';
+import { Pill } from '../components/Pill';
 import { PressableScale } from '../components/PressableScale';
-import { Sheep } from '../components/Sheep';
+import { Screen } from '../components/Screen';
+import { ThemeToggle } from '../components/ThemeToggle';
 import { PRIVACY_URL, TERMS_URL } from '../lib/config';
 import { formatBytes } from '../lib/format';
-import { MAYBE_LATER, paywallCanDismiss, paywallCopy, plansForPaywall, purchaseCta, TRIAL_CTA, displayPrice, planTitle } from '../lib/paywall';
+import { CONTINUE_CTA, displayPrice, MAYBE_LATER, paywallCanDismiss, paywallCopy, planTitle, plansForPaywall, purchaseCta, trialBadge, trialHint } from '../lib/paywall';
 import { logAnalyticsEvent } from '../lib/analytics';
 import { markPaywallOrPurchasePrompt } from '../lib/ads';
 import { buy, getPlansSnapshotSync, loadPlans, prefetchPlansAtLaunch, restore, subscribePlans } from '../lib/purchases';
 import { reclaimableBytes } from '../lib/reclaim';
 import { useStore } from '../lib/store';
-import { colors, fonts, radius, shadow } from '../theme';
+import { fonts, MAX_FONT_SCALE, MIN_TARGET, radius, useElevation, useTheme } from '../theme';
 
 const STORE = Platform.OS === 'ios' ? 'App Store' : 'Google Play';
 const ACCOUNT = Platform.OS === 'ios' ? 'Apple ID' : 'Google account';
 
 export default function Paywall() {
   const insets = useSafeAreaInsets();
-  const { height, width } = useWindowDimensions();
+  const { height } = useWindowDimensions();
+  const { colors, isDark } = useTheme();
+  const elevation = useElevation('card');
   const { placement: raw } = useLocalSearchParams<{ placement?: string }>();
   const placement = raw || 'onboarding';
   const { result, completeUnlock, clearPaywallPending } = useStore();
@@ -37,7 +42,6 @@ export default function Paywall() {
   const [sel, setSel] = useState('com.krosz.klenzer.yearly');
   const [busy, setBusy] = useState(false);
   const compact = height < 740;
-  const sheepSize = Math.min(168, Math.max(112, width * 0.38), compact ? 124 : 168);
 
   useEffect(() => {
     prefetchPlansAtLaunch();
@@ -121,31 +125,33 @@ export default function Paywall() {
   };
 
   return (
-    <PastelScreen>
+    <Screen>
       <ScrollView
         contentContainerStyle={{ paddingTop: insets.top + 8, paddingHorizontal: 20, paddingBottom: 16 }}
         showsVerticalScrollIndicator={false}>
         <View style={styles.top}>
-          <View style={{ width: 44 }} />
-          <Text style={styles.kicker}>Klenzer Pro</Text>
+          <ThemeToggle />
+          <Text style={[styles.kicker, { color: colors.text2 }]} accessibilityRole="header">AI Klenzer Pro</Text>
           {canDismiss ? (
-            <PressableScale onPress={leave} accessibilityLabel="Close" style={styles.close}>
-              <Ionicons name="close" size={22} color={colors.ink} />
+            <PressableScale onPress={leave} accessibilityLabel="Close" accessibilityHint="Closes the plans" style={[styles.close, { backgroundColor: colors.row, borderColor: colors.cardBorder }]}>
+              <Ionicons name="close" size={22} color={colors.text} />
             </PressableScale>
           ) : (
-            <View style={{ width: 44 }} />
+            <View style={{ width: MIN_TARGET }} />
           )}
         </View>
-        <View style={{ alignItems: 'center', marginTop: compact ? 0 : 6 }}>
-          <Sheep mood={copy.mood} size={sheepSize} />
+        <View style={{ alignItems: 'center', marginTop: compact ? 4 : 14 }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+          <LinearGradient colors={colors.ring} start={{ x: 0, y: 1 }} end={{ x: 1, y: 0 }} style={[styles.orb, { shadowColor: colors.glow, width: compact ? 72 : 92, height: compact ? 72 : 92, borderRadius: compact ? 36 : 46 }]}>
+            <Ionicons name="sparkles" size={compact ? 32 : 42} color="#FFFFFF" />
+          </LinearGradient>
         </View>
-        <Text style={[styles.title, compact && { fontSize: 28, marginTop: 4 }]}>{copy.title}</Text>
-        <Text style={styles.body}>{copy.body}</Text>
+        <Text style={[styles.title, { color: colors.text }, compact && { fontSize: 27, marginTop: 8 }]} accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE.title}>{copy.title}</Text>
+        <Text style={[styles.body, { color: colors.text2 }]}>{copy.body}</Text>
 
         <View style={{ gap: 10, marginTop: 16 }}>
           {plans.map((plan) => {
             const on = chosen?.id === plan.id;
-            const trial = plan.trialDays === 7;
+            const trial = trialBadge(plan);
             return (
               <PressableScale
                 key={plan.id}
@@ -154,71 +160,62 @@ export default function Paywall() {
                 haptic={false}
                 accessibilityRole="button"
                 accessibilityState={{ checked: on }}
-                accessibilityLabel={`${planTitle(plan.kind, plan.title)}, ${displayPrice(plan.price)}`}
-                style={[styles.plan, on && styles.planOn]}>
+                accessibilityLabel={`${planTitle(plan.kind, plan.title)}, ${displayPrice(plan.price)}${trial ? `, ${trial}` : ''}`}
+                accessibilityHint={on ? 'Selected' : 'Selects this plan'}
+                style={[styles.plan, { backgroundColor: on ? colors.accentSoft : colors.card, borderColor: on ? colors.accent : colors.cardBorder }, elevation, on && { borderWidth: 2 }]}>
                 <View style={{ flex: 1, gap: 3 }}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                    <Text style={styles.planTitle}>{planTitle(plan.kind, plan.title)}</Text>
+                    <Text style={[styles.planTitle, { color: colors.text }]}>{planTitle(plan.kind, plan.title)}</Text>
                     {plan.kind === 'yearly' && <Pill text={plan.badge || 'Best value'} />}
-                    {trial && <Pill text="7-day free trial" mint />}
+                    {trial && <Pill text={trial} tone="success" />}
                   </View>
-                  <Text style={styles.planHint}>{trial ? '7 days free, then the store price. Cancel any time.' : plan.hint}</Text>
+                  <Text style={[styles.planHint, { color: colors.text2 }]}>{trialHint(plan)}</Text>
                 </View>
-                <Text style={styles.price}>{displayPrice(plan.price)}</Text>
+                <Text style={[styles.price, { color: colors.text }]}>{displayPrice(plan.price)}</Text>
               </PressableScale>
             );
           })}
         </View>
-        <Text style={styles.legal}>
-          Prices come from the {STORE}. The amount shown before you confirm is what you pay. Subscriptions renew until you cancel. Lifetime is paid once and has no trial. Scanning and reviewing stay free, and nothing is deleted until you confirm.
+        <Text style={[styles.legal, { color: colors.text3 }]}>
+          Prices come from the {STORE}. The amount shown before you confirm is what you pay. Subscriptions renew until you cancel. Lifetime is paid once. Any free trial shown applies only if the App Store says you are eligible. Scanning and reviewing stay free, and nothing is deleted until you confirm.
         </Text>
       </ScrollView>
-      <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 12) }]}>
-        <Button testID="paywall-cta" label={plans.length ? cta : TRIAL_CTA} busy={busy} disabled={busy || !chosen} onPress={purchase} />
+      <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 12), backgroundColor: isDark ? 'rgba(7,10,22,0.94)' : colors.bg, borderTopColor: colors.line }]}>
+        <Button testID="paywall-cta" label={plans.length ? cta : CONTINUE_CTA} busy={busy} disabled={busy || !chosen} onPress={purchase} />
         {canDismiss && <Button testID="paywall-later" variant="ghost" label={MAYBE_LATER} onPress={leave} />}
         <PressableScale onPress={doRestore} haptic={false} accessibilityLabel="Restore Purchases" style={styles.restore}>
-          <Text style={styles.restoreText}>Restore Purchases</Text>
+          <Text style={[styles.restoreText, { color: colors.accent }]}>Restore Purchases</Text>
         </PressableScale>
         <View style={styles.links}>
-          <PressableScale onPress={() => WebBrowser.openBrowserAsync(TERMS_URL)} haptic={false} accessibilityLabel="Terms">
-            <Text style={styles.link}>Terms</Text>
+          <PressableScale onPress={() => WebBrowser.openBrowserAsync(TERMS_URL)} haptic={false} accessibilityLabel="Terms" accessibilityRole="link" style={styles.linkBtn}>
+            <Text style={[styles.link, { color: colors.text2 }]}>Terms</Text>
           </PressableScale>
-          <Text style={styles.dot}>·</Text>
-          <PressableScale onPress={() => WebBrowser.openBrowserAsync(PRIVACY_URL)} haptic={false} accessibilityLabel="Privacy">
-            <Text style={styles.link}>Privacy</Text>
+          <Text style={{ color: colors.text3 }}>·</Text>
+          <PressableScale onPress={() => WebBrowser.openBrowserAsync(PRIVACY_URL)} haptic={false} accessibilityLabel="Privacy" accessibilityRole="link" style={styles.linkBtn}>
+            <Text style={[styles.link, { color: colors.text2 }]}>Privacy</Text>
           </PressableScale>
         </View>
       </View>
-    </PastelScreen>
-  );
-}
-
-function Pill({ text, mint }: { text: string; mint?: boolean }) {
-  return (
-    <View style={[styles.pill, mint && { backgroundColor: colors.mintSoft }]}>
-      <Text style={[styles.pillText, mint && { color: colors.mintDeep }]}>{text}</Text>
-    </View>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
   top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  kicker: { fontFamily: fonts.bold, fontSize: 13, letterSpacing: 1.2, color: colors.ink3, textTransform: 'uppercase' },
-  close: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center', ...shadow },
-  title: { fontFamily: fonts.display, fontSize: 32, lineHeight: 36, color: colors.ink, textAlign: 'center', letterSpacing: -0.6, marginTop: 8 },
-  body: { fontFamily: fonts.body, fontSize: 16, lineHeight: 23, color: colors.ink2, textAlign: 'center', marginTop: 8 },
-  plan: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: colors.card, borderRadius: radius.lg, padding: 14, borderWidth: 2, borderColor: 'transparent', ...shadow },
-  planOn: { borderColor: colors.blue, backgroundColor: '#F7F2FF' },
-  planTitle: { fontFamily: fonts.bold, fontSize: 17, color: colors.ink },
-  planHint: { fontFamily: fonts.body, fontSize: 13, lineHeight: 18, color: colors.ink3 },
-  price: { fontFamily: fonts.bold, fontSize: 16, color: colors.ink, flexShrink: 1, textAlign: 'right', minWidth: 56 },
-  pill: { backgroundColor: colors.blueSoft, borderRadius: radius.pill, paddingHorizontal: 8, paddingVertical: 3 },
-  pillText: { fontFamily: fonts.bold, fontSize: 11, color: colors.blue },
-  legal: { fontFamily: fonts.body, fontSize: 12, lineHeight: 17, color: colors.ink3, textAlign: 'center', marginTop: 14 },
-  footer: { paddingHorizontal: 20, paddingTop: 8, gap: 8, backgroundColor: 'rgba(247,242,255,0.92)' },
-  restore: { alignItems: 'center', paddingVertical: 6 },
-  restoreText: { fontFamily: fonts.semi, fontSize: 15, color: colors.blue },
+  kicker: { fontFamily: fonts.bold, fontSize: 13, letterSpacing: 1.2, textTransform: 'uppercase' },
+  close: { width: MIN_TARGET, height: MIN_TARGET, borderRadius: MIN_TARGET / 2, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  orb: { alignItems: 'center', justifyContent: 'center', shadowOpacity: 0.55, shadowRadius: 26, shadowOffset: { width: 0, height: 10 }, elevation: 8 },
+  title: { fontFamily: fonts.display, fontSize: 31, lineHeight: 36, textAlign: 'center', letterSpacing: -0.6, marginTop: 14 },
+  body: { fontFamily: fonts.body, fontSize: 16, lineHeight: 23, textAlign: 'center', marginTop: 8 },
+  plan: { flexDirection: 'row', alignItems: 'center', gap: 12, borderRadius: radius.lg, padding: 14, borderWidth: 1, minHeight: 68 },
+  planTitle: { fontFamily: fonts.bold, fontSize: 17 },
+  planHint: { fontFamily: fonts.body, fontSize: 13, lineHeight: 18 },
+  price: { fontFamily: fonts.bold, fontSize: 16, flexShrink: 1, textAlign: 'right', minWidth: 56, fontVariant: ['tabular-nums'] },
+  legal: { fontFamily: fonts.body, fontSize: 12, lineHeight: 17, textAlign: 'center', marginTop: 14 },
+  footer: { paddingHorizontal: 20, paddingTop: 8, gap: 8, borderTopWidth: StyleSheet.hairlineWidth },
+  restore: { alignItems: 'center', justifyContent: 'center', minHeight: MIN_TARGET },
+  restoreText: { fontFamily: fonts.semi, fontSize: 15 },
   links: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 8, paddingBottom: 4 },
-  link: { fontFamily: fonts.semi, fontSize: 13, color: colors.ink3 },
-  dot: { color: colors.ink3 },
+  linkBtn: { minHeight: MIN_TARGET, minWidth: MIN_TARGET, alignItems: 'center', justifyContent: 'center' },
+  link: { fontFamily: fonts.semi, fontSize: 13 },
 });

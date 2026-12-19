@@ -6,6 +6,7 @@ import {
   getActiveSubscriptions,
   getAvailablePurchases,
   initConnection,
+  isEligibleForIntroOfferIOS,
   purchaseErrorListener,
   purchaseUpdatedListener,
   requestPurchase,
@@ -21,6 +22,7 @@ import {
   hydratePlansCacheFromStorage,
   plansLoadFromProducts,
   subscribePlans,
+  type IntroEligibility,
   type Plan,
   type PlansLoad,
 } from './paywallPlans';
@@ -155,6 +157,32 @@ async function fetchStoreProducts(): Promise<Product[]> {
   return [...(subs ?? []), ...(inApp ?? [])] as Product[];
 }
 
+/**
+ * StoreKit intro-offer eligibility per subscription group (iOS). Intro offers are once per group, so a
+ * returning subscriber is not eligible and the paywall must not promise a trial.
+ * A failed check counts as not eligible: better to under-promise than to show a trial that will not apply.
+ */
+async function introEligibility(products: Product[]): Promise<IntroEligibility | undefined> {
+  if (Platform.OS !== 'ios') return undefined;
+  const groups = new Set<string>();
+  for (const p of products) {
+    const g = (p as { subscriptionGroupIdIOS?: string | null }).subscriptionGroupIdIOS;
+    if (g) groups.add(g);
+  }
+  const out: IntroEligibility = {};
+  await Promise.all(
+    [...groups].map(async (g) => {
+      try {
+        out[g] = !!(await isEligibleForIntroOfferIOS(g));
+      } catch (e) {
+        logErr('isEligibleForIntroOfferIOS', e);
+        out[g] = false;
+      }
+    }),
+  );
+  return out;
+}
+
 async function refreshPlansFromStore(): Promise<PlansLoad> {
   if (isStoreDemo()) {
     const load = fallbackPlansLoad();
@@ -174,7 +202,7 @@ async function refreshPlansFromStore(): Promise<PlansLoad> {
     }
   }
   if (!products.length) return getPlansSnapshotSync();
-  return plansLoadFromProducts(products);
+  return plansLoadFromProducts(products, await introEligibility(products));
 }
 
 /** Background prefetch: connect + fetch products; updates cache and AsyncStorage. */

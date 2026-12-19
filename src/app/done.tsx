@@ -2,21 +2,24 @@ import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
 import * as StoreReview from 'expo-store-review';
 import { useEffect, useState } from 'react';
-import { Platform, StyleSheet, Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { Platform, StyleSheet, View } from 'react-native';
 import Animated, { FadeInUp } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Text } from '../components/AppText';
 import { Button } from '../components/Button';
 import { CountUp } from '../components/CountUp';
-import { PastelScreen } from '../components/PastelScreen';
-import { Sheep } from '../components/Sheep';
+import { Screen } from '../components/Screen';
 import { formatBytes } from '../lib/format';
 import { maybeShowInterstitial } from '../lib/ads';
 import { useStore } from '../lib/store';
-import { colors, fonts } from '../theme';
+import { fonts, MAX_FONT_SCALE, useReduceMotion, useTheme } from '../theme';
 
 const IOS = Platform.OS === 'ios';
 
 export default function Done() {
+  const { colors } = useTheme();
+  const reduce = useReduceMotion();
   const { lastFreed, lifetimeFreed, pending, openPhotos, reminders, setReminders, isPro } = useStore();
   const [asked, setAsked] = useState(false);
   const insets = useSafeAreaInsets();
@@ -39,18 +42,20 @@ export default function Done() {
   const bytes = lastFreed?.bytes ?? 0;
   const count = lastFreed?.count ?? 0;
   return (
-    <PastelScreen>
+    <Screen>
       <View style={[styles.root, { paddingTop: insets.top + 12, paddingBottom: insets.bottom + 16 }]}>
         <View style={styles.center}>
-          <Sheep mood="light" size={190} />
-          <Animated.View entering={FadeInUp.delay(200)} style={{ alignItems: 'center', gap: 8, marginTop: 8 }}>
-            <Text style={styles.kicker}>{converting ? 'Feeling light' : 'All tidy'}</Text>
+          <View style={[styles.badge, { backgroundColor: colors.successSoft, shadowColor: colors.glow }]} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+            <Ionicons name="checkmark" size={72} color={colors.success} />
+          </View>
+          <Animated.View entering={reduce ? undefined : FadeInUp.delay(200)} style={{ alignItems: 'center', gap: 8, marginTop: 8 }}>
+            <Text style={[styles.kicker, { color: colors.accent }]} accessibilityRole="header">{converting ? 'Converted' : 'All tidy'}</Text>
             {bytes > 0 ? (
-              <CountUp value={bytes} format={(n) => `${formatBytes(n)} ${converting ? 'ready to free' : IOS ? 'cleared' : 'freed'}`} style={styles.big} />
+              <CountUp value={bytes} format={(n) => `${formatBytes(n)} ${converting ? 'ready to free' : IOS ? 'cleared' : 'freed'}`} style={[styles.big, { color: colors.text }]} />
             ) : (
-              <Text style={styles.big}>{count} items cleared</Text>
+              <Text style={[styles.big, { color: colors.text }]} maxFontSizeMultiplier={MAX_FONT_SCALE.title}>{count} items cleared</Text>
             )}
-            <Text style={styles.sub}>
+            <Text style={[styles.sub, { color: colors.text2 }]}>
               {converting
                 ? count === 1
                   ? '1 Live Photo was converted to a still. The original is in Recently Deleted until you empty it.'
@@ -64,7 +69,7 @@ export default function Done() {
                     : `${count.toLocaleString()} ${count === 1 ? 'item was' : 'items were'} deleted from your device.`}
             </Text>
             {lifetimeFreed > 0 && (
-              <Text style={styles.total}>
+              <Text style={[styles.total, { color: colors.success }]}>
                 {formatBytes(lifetimeFreed)} freed with Klenzer so far
                 {IOS && pending ? ` · ${formatBytes(pending.bytes)} waiting in Recently Deleted` : ''}
               </Text>
@@ -73,7 +78,7 @@ export default function Done() {
         </View>
         {!reminders && !asked && (
           <View style={styles.ask}>
-            <Text style={styles.askText}>Want an occasional nudge to tidy up? A few reminders at most, never more than one a day.</Text>
+            <Text style={[styles.askText, { color: colors.text2 }]}>Want an occasional nudge to tidy up? A few reminders at most, never more than one a day.</Text>
             <View style={{ flexDirection: 'row', gap: 10 }}>
               <Button variant="ghost" label="Not now" onPress={() => setAsked(true)} style={{ flex: 1 }} />
               <Button label="Remind me" onPress={async () => { await setReminders(true); setAsked(true); }} style={{ flex: 1 }} />
@@ -83,17 +88,18 @@ export default function Done() {
         {IOS && pending && <Button label="Open Recently Deleted" onPress={openPhotos} />}
         <Button variant="light" label="Done" onPress={() => router.replace('/')} />
       </View>
-    </PastelScreen>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
   root: { flex: 1, paddingHorizontal: 24, gap: 12 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  kicker: { fontFamily: fonts.bold, fontSize: 13, letterSpacing: 1.4, color: colors.blue, textTransform: 'uppercase' },
-  big: { fontFamily: fonts.display, fontSize: 34, lineHeight: 38, color: colors.ink, letterSpacing: -0.6, textAlign: 'center' },
-  sub: { fontFamily: fonts.body, fontSize: 15, lineHeight: 22, color: colors.ink2, textAlign: 'center', maxWidth: 340 },
+  badge: { width: 132, height: 132, borderRadius: 66, alignItems: 'center', justifyContent: 'center', shadowOpacity: 0.45, shadowRadius: 30, shadowOffset: { width: 0, height: 10 } },
+  kicker: { fontFamily: fonts.bold, fontSize: 13, letterSpacing: 1.4, textTransform: 'uppercase' },
+  big: { fontFamily: fonts.display, fontSize: 34, lineHeight: 38, letterSpacing: -0.6, textAlign: 'center', fontVariant: ['tabular-nums'] },
+  sub: { fontFamily: fonts.body, fontSize: 15, lineHeight: 22, textAlign: 'center', maxWidth: 340 },
   ask: { gap: 12 },
-  askText: { fontFamily: fonts.body, fontSize: 14, lineHeight: 20, color: colors.ink2, textAlign: 'center' },
-  total: { fontFamily: fonts.semi, fontSize: 14, color: colors.mintDeep, marginTop: 4, textAlign: 'center' },
+  askText: { fontFamily: fonts.body, fontSize: 14, lineHeight: 20, textAlign: 'center' },
+  total: { fontFamily: fonts.semi, fontSize: 14, marginTop: 4, textAlign: 'center' },
 });

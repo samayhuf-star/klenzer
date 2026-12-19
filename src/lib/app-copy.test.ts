@@ -1,9 +1,8 @@
 import { formatBytes } from './format';
-import { consumeAllowance, dailyLimitReached, decideGate, FREE_DAILY_ACTIONS, freshAllowance, remainingFree } from './gating';
-import { mascotHook, mascotMood, STORAGE_HEAVY_MIN, STORAGE_LIGHT_MAX } from './mascot';
-import { DAILY_LIMIT_TITLE, GO_UNLIMITED, HOME_BANNER_TITLE, MAYBE_LATER, PAYWALL_PLACEMENTS, paywallCanDismiss, paywallCopy, plansForPaywall, postScanHeadline, PRESERVED_PRODUCT_IDS, purchaseCta, showStorageBanner, speechLine, TRIAL_CTA } from './paywall';
+import { consumeAllowance, crossLimitMessage, dailyLimitReached, decideGate, FREE_DAILY_ACTIONS, freshAllowance, remainingFree } from './gating';
+import { usedRatio } from './storage';
+import { DAILY_LIMIT_TITLE, GO_UNLIMITED, MAYBE_LATER, PAYWALL_PLACEMENTS, paywallCanDismiss, paywallCopy, plansForPaywall, postScanHeadline, PRESERVED_PRODUCT_IDS, purchaseCta } from './paywall';
 import { PRO_ENTITLEMENT_ID } from './config';
-import { CARE_BODY, CARE_TITLE } from './home-dashboard';
 import { ONBOARDING_SLIDES } from './onboarding-copy';
 import { PRIVACY_SECTIONS } from './privacy';
 import fs from 'fs';
@@ -11,24 +10,12 @@ import path from 'path';
 
 const BANNED = /\b(artificial intelligence|\bAI\b|diagnos(?:is|e|tic)|medical|therapy|clinical|physician|doctor|symptom|health\s*score|treatment)\b/i;
 
-describe('mascot storage states', () => {
-  it('uses the light, calm and heavy bands', () => {
-    expect(STORAGE_LIGHT_MAX).toBe(0.4);
-    expect(STORAGE_HEAVY_MIN).toBe(0.8);
-    expect(mascotMood(0, false)).toBe('light');
-    expect(mascotMood(0.4, false)).toBe('light');
-    expect(mascotMood(0.41, false)).toBe('calm');
-    expect(mascotMood(0.79, false)).toBe('calm');
-    expect(mascotMood(0.8, false)).toBe('heavy');
-    expect(mascotMood(0.93, false)).toBe('heavy');
-    expect(mascotMood(Number.NaN, false)).toBe('calm');
-  });
-
-  it('feels heavy when the daily limit is reached, even with free space', () => {
-    expect(mascotMood(0.1, true)).toBe('heavy');
-    expect(mascotHook('light')).toBe('Feeling light & cozy!');
-    expect(mascotHook('heavy')).toBe('Your buddy is feeling heavy');
-    expect(mascotHook('calm')).toBe('Cozy and calm');
+describe('storage ratio', () => {
+  it('clamps to 0..1 and reads unknown totals as empty', () => {
+    expect(usedRatio(50, 100)).toBe(0.5);
+    expect(usedRatio(150, 100)).toBe(1);
+    expect(usedRatio(10, 0)).toBe(0);
+    expect(usedRatio(Number.NaN, 100)).toBe(0);
   });
 });
 
@@ -86,27 +73,19 @@ describe('paywall placements and product ids', () => {
     expect(PRO_ENTITLEMENT_ID).toBe('klenzer_pro');
   });
 
-  it('defines all 6 placements', () => {
-    expect(PAYWALL_PLACEMENTS.map((p) => p.id)).toEqual([
-      'onboarding',
-      'daily-limit',
-      'post-scan',
-      'home-banner',
-      'speech-bubble',
-      'settings',
-    ]);
-    expect(PAYWALL_PLACEMENTS.find((p) => p.id === 'onboarding')).toMatchObject({ cta: TRIAL_CTA, secondary: MAYBE_LATER });
+  it('defines the 4 placements', () => {
+    expect(PAYWALL_PLACEMENTS.map((p) => p.id)).toEqual(['onboarding', 'daily-limit', 'post-scan', 'settings']);
+    expect(PAYWALL_PLACEMENTS.find((p) => p.id === 'onboarding')).toMatchObject({ secondary: MAYBE_LATER });
     expect(paywallCanDismiss('onboarding')).toBe(true);
     expect(paywallCanDismiss('daily-limit')).toBe(true);
     expect(paywallCanDismiss('settings')).toBe(true);
-    expect(DAILY_LIMIT_TITLE).toBe('Your storage buddy needs a break');
-    expect(HOME_BANNER_TITLE).toBe('Unlock Pro to lighten the load');
+    expect(DAILY_LIMIT_TITLE).toBe('Keep cleaning with Pro');
     expect(GO_UNLIMITED).toBe('Go Unlimited');
-    expect(PAYWALL_PLACEMENTS.find((p) => p.id === 'speech-bubble')).toMatchObject({ dismissible: true });
   });
 
   it('highlights a yearly trial and keeps lifetime plus any extra package', () => {
     expect(purchaseCta({ kind: 'yearly', trialDays: 7, title: 'Annual' })).toBe('Start 7-day free trial');
+    expect(purchaseCta({ kind: 'yearly', trialDays: null, title: 'Annual' })).toBe('Continue with Yearly');
     expect(purchaseCta({ kind: 'lifetime', trialDays: null, title: 'Lifetime' })).toBe('Get Lifetime');
     const ordered = plansForPaywall([
       { kind: 'lifetime', id: 'com.krosz.klenzer.lifetime' },
@@ -118,21 +97,6 @@ describe('paywall placements and product ids', () => {
     expect(postScanHeadline(formatBytes(2.4e9))).toBe('2.4 GB ready to free');
     expect(paywallCopy('post-scan', '2.4 GB').title).toBe('2.4 GB ready to free');
     expect(paywallCopy('daily-limit', null).title).toBe(DAILY_LIMIT_TITLE);
-    expect(paywallCopy('daily-limit', null).mood).toBe('heavy');
-  });
-
-  it('shows the home banner only when storage is high and the person is not Pro', () => {
-    expect(showStorageBanner(0.8, false)).toBe(true);
-    expect(showStorageBanner(0.79, false)).toBe(false);
-    expect(showStorageBanner(0.95, true)).toBe(false);
-  });
-
-  it('offers one dismissible speech line and hides it for Pro', () => {
-    const line = speechLine({ isPro: false, mood: 'heavy', limitReached: false, hasScan: false, showingPostScan: false, dismissed: [] });
-    expect(line?.id).toBe('heavy');
-    const gone = speechLine({ isPro: false, mood: 'heavy', limitReached: false, hasScan: false, showingPostScan: false, dismissed: ['heavy'] });
-    expect(gone?.id).not.toBe('heavy');
-    expect(speechLine({ isPro: true, mood: 'heavy', limitReached: true, hasScan: true, showingPostScan: false, dismissed: [] })).toBeNull();
   });
 
   it('gates web screenshot demo behind dev and web only', () => {
@@ -169,12 +133,26 @@ describe('paywall placements and product ids', () => {
 });
 
 describe('onboarding', () => {
-  it('has 8–10 polished slides with permission priming', () => {
-    expect(ONBOARDING_SLIDES.length).toBeGreaterThanOrEqual(8);
-    expect(ONBOARDING_SLIDES.length).toBeLessThanOrEqual(10);
-    const actions = ONBOARDING_SLIDES.map((s) => s.action);
-    expect(actions).toContain('photos');
-    expect(actions).toContain('notifications');
+  it('has at most 3 screens and asks for photo access in context', () => {
+    expect(ONBOARDING_SLIDES.length).toBeLessThanOrEqual(3);
+    expect(ONBOARDING_SLIDES[0].title).toBe('Reclaim Gigabytes. Effortlessly.');
+    expect(ONBOARDING_SLIDES.map((s) => s.action)).toContain('photos');
+  });
+});
+
+describe('no mascot or anxiety copy', () => {
+  it('has no counter-style or mascot strings in app source', () => {
+    const walk = (dir: string): string[] =>
+      fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(dir, e.name)) : [path.join(dir, e.name)]));
+    const files = walk(path.join(__dirname, '..')).filter((f) => /\.(ts|tsx)$/.test(f) && !/\.test\.ts$/.test(f));
+    for (const f of files) {
+      const src = fs.readFileSync(f, 'utf8');
+      expect(src).not.toMatch(/left today|free cleanups left|storage buddy|Sheep/i);
+    }
+  });
+
+  it('keeps the cross-limit alert free of counters about the day', () => {
+    expect(crossLimitMessage(3, 12)).not.toMatch(/today|10/);
   });
 });
 
@@ -187,14 +165,7 @@ describe('copy audit', () => {
     paywallCopy('onboarding', null).body,
     paywallCopy('daily-limit', null).body,
     paywallCopy('settings', null).body,
-    mascotHook('light'),
-    mascotHook('heavy'),
-    mascotHook('calm'),
-    HOME_BANNER_TITLE,
-    CARE_TITLE,
-    CARE_BODY,
     GO_UNLIMITED,
-    TRIAL_CTA,
     MAYBE_LATER,
   ];
 

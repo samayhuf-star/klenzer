@@ -1,4 +1,4 @@
-import { CARE_BODY, CARE_TITLE, homeDashboard, HOME_TABS, QUICK_ACTIONS } from './home-dashboard';
+import { DOCK_ITEMS, homeCounts, homeDashboard, photoSubtitle } from './home-dashboard';
 import { idleScanUi, reduceScanUi, shouldContinueLibraryPage, shouldKeepScanResult } from './scan-session';
 
 describe('cancel scan restores the home dashboard', () => {
@@ -15,12 +15,12 @@ describe('cancel scan restores the home dashboard', () => {
     expect(ui.progress).toBeNull();
     expect(home).toEqual({
       showStorageCard: true,
-      showQuickActions: true,
-      showTabs: true,
+      showSummary: true,
+      showCategories: true,
+      showDock: true,
       showScanOverlay: false,
     });
-    expect(QUICK_ACTIONS.map((action) => action.label)).toEqual(['Clean', 'Scan', 'Care', 'Shop']);
-    expect(HOME_TABS.map((tab) => tab.label)).toEqual(['Home', 'Scan', 'Clean', 'Shop']);
+    expect(DOCK_ITEMS.map((item) => item.label)).toEqual(['Clean', 'Swipe', 'Vault']);
 
     ui = reduceScanUi(ui, { type: 'progress', generation, progress: { phase: 'measuring', done: 3, total: 20 } });
     ui = reduceScanUi(ui, { type: 'finish', generation, cancelled: true });
@@ -28,8 +28,8 @@ describe('cancel scan restores the home dashboard', () => {
     expect(ui.progress).toBeNull();
     expect(shouldKeepScanResult(ui, generation, true)).toBe(false);
     expect(homeDashboard(ui.scanning).showStorageCard).toBe(true);
-    expect(homeDashboard(ui.scanning).showQuickActions).toBe(true);
-    expect(homeDashboard(ui.scanning).showTabs).toBe(true);
+    expect(homeDashboard(ui.scanning).showSummary).toBe(true);
+    expect(homeDashboard(ui.scanning).showDock).toBe(true);
   });
 
   it('stops paging as soon as the scan is cancelled', () => {
@@ -38,7 +38,11 @@ describe('cancel scan restores the home dashboard', () => {
     expect(shouldContinueLibraryPage({ cancelled: false }, false, 10, 60000)).toBe(false);
   });
 
-  it('keeps care copy free of medical claims', () => {
-    expect(`${CARE_TITLE} ${CARE_BODY}`).not.toMatch(/\b(diagnos|medical|therapy|treatment|doctor|symptom)\b/i);
+  it('invites a scan instead of showing zeros before the first scan', () => {
+    const c = homeCounts({ scanned: false, duplicatePhotos: 0, largeVideos: 0, screenshots: 0, reclaimBytes: 0 });
+    expect(c.scanned).toBe(false);
+    expect(photoSubtitle(c)).toBe('Tap to scan');
+    expect(photoSubtitle({ ...c, scanned: true })).toBe('All clear');
+    expect(photoSubtitle({ ...c, scanned: true, duplicatePhotos: 12, screenshots: 3 })).toBe('15 to review');
   });
 });

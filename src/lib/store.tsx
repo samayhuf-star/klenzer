@@ -553,7 +553,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const buttons: { text: string; style?: 'cancel'; onPress?: () => void }[] = [{ text: 'Not now', style: 'cancel' }];
       if (d.freeNow > 0) buttons.push({ text: `Clean ${d.freeNow.toLocaleString('en-US')} free`, onPress: () => run(freePlan, true) });
       buttons.push({ text: 'See Pro', onPress: () => upgrade('pro') });
-      Alert.alert('Daily free limit', crossLimitMessage(d.freeNow, mediaCount || total), buttons);
+      Alert.alert('Keep going with Pro', crossLimitMessage(d.freeNow, mediaCount || total), buttons);
     },
     [clean, spendFree],
   );

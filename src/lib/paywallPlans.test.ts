@@ -23,7 +23,7 @@ describe('paywall plan cache', () => {
     expect(snap.error).toBeNull();
     const yearly = snap.plans.find((p) => p.kind === 'yearly');
     expect(yearly?.price).toBe(PAYWALL_FALLBACK_USD.yearly);
-    expect(yearly?.trialDays).toBe(7);
+    expect(yearly?.trialDays).toBeNull();
     expect(snap.plans.find((p) => p.kind === 'weekly')?.price).toBe('$2.99');
   });
 

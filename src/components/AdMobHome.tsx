@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { Platform, StyleSheet, Text, View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 import { loadAdRemoteConfig } from '../lib/adRemoteConfig';
 import { adsConsentReady, prepareAdsConsent } from '../lib/consent';
-import { colors, fonts, radius, shadow } from '../theme';
+import { fonts, radius, useTheme } from '../theme';
+import { Text } from './AppText';
 
 type Props = {
   isSubscriber: boolean;
@@ -10,6 +11,7 @@ type Props = {
 
 /** Bottom banner + optional native card in the tools list for free users. */
 export function HomeBannerAd({ isSubscriber }: Props) {
+  const { colors } = useTheme();
   const [unitId, setUnitId] = useState<string | null>(null);
   useEffect(() => {
     if (isSubscriber || Platform.OS === 'web') return;
@@ -26,13 +28,14 @@ export function HomeBannerAd({ isSubscriber }: Props) {
   const { BannerAd, BannerAdSize } = require('react-native-google-mobile-ads') as typeof import('react-native-google-mobile-ads');
   return (
     <View style={styles.bannerWrap} testID="home-banner-ad">
-      <Text style={styles.adLabel}>Sponsored</Text>
+      <Text style={[styles.adLabel, { color: colors.text3 }]}>Sponsored</Text>
       <BannerAd unitId={unitId} size={BannerAdSize.ANCHORED_ADAPTIVE_BANNER} requestOptions={{ requestNonPersonalizedAdsOnly: false }} />
     </View>
   );
 }
 
 export function ToolsNativeAd({ isSubscriber }: Props) {
+  const { colors } = useTheme();
   const [unitId, setUnitId] = useState<string | null>(null);
   const [nativeAd, setNativeAd] = useState<import('react-native-google-mobile-ads').NativeAd | null>(null);
 
@@ -61,17 +64,17 @@ export function ToolsNativeAd({ isSubscriber }: Props) {
 
   const { NativeAdView, NativeAsset, NativeAssetType } = require('react-native-google-mobile-ads') as typeof import('react-native-google-mobile-ads');
   return (
-    <View style={styles.nativeCard} testID="home-native-ad">
-      <Text style={styles.adLabel}>Sponsored</Text>
+    <View style={[styles.nativeCard, { backgroundColor: colors.card, borderColor: colors.cardBorder }]} testID="home-native-ad">
+      <Text style={[styles.adLabel, { color: colors.text3 }]}>Sponsored</Text>
       <NativeAdView nativeAd={nativeAd}>
         <NativeAsset assetType={NativeAssetType.HEADLINE}>
-          <Text style={styles.nativeHeadline}>{nativeAd.headline}</Text>
+          <Text style={[styles.nativeHeadline, { color: colors.text }]}>{nativeAd.headline}</Text>
         </NativeAsset>
         <NativeAsset assetType={NativeAssetType.BODY}>
-          <Text style={styles.nativeBody}>{nativeAd.body}</Text>
+          <Text style={[styles.nativeBody, { color: colors.text2 }]}>{nativeAd.body}</Text>
         </NativeAsset>
         <NativeAsset assetType={NativeAssetType.CALL_TO_ACTION}>
-          <Text style={styles.nativeCta}>{nativeAd.callToAction}</Text>
+          <Text style={[styles.nativeCta, { color: colors.accent }]}>{nativeAd.callToAction}</Text>
         </NativeAsset>
       </NativeAdView>
     </View>
@@ -80,9 +83,9 @@ export function ToolsNativeAd({ isSubscriber }: Props) {
 
 const styles = StyleSheet.create({
   bannerWrap: { marginTop: 16, alignItems: 'center', gap: 4 },
-  adLabel: { fontFamily: fonts.medium, fontSize: 11, color: colors.ink3, textTransform: 'uppercase', letterSpacing: 0.6 },
-  nativeCard: { backgroundColor: colors.card, borderRadius: radius.lg, padding: 14, gap: 6, ...shadow },
-  nativeHeadline: { fontFamily: fonts.bold, fontSize: 16, color: colors.ink },
-  nativeBody: { fontFamily: fonts.body, fontSize: 13, color: colors.ink2, lineHeight: 18 },
-  nativeCta: { fontFamily: fonts.semi, fontSize: 14, color: colors.blue, marginTop: 4 },
+  adLabel: { fontFamily: fonts.medium, fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.6 },
+  nativeCard: { borderRadius: radius.lg, borderWidth: 1, padding: 14, gap: 6 },
+  nativeHeadline: { fontFamily: fonts.bold, fontSize: 16 },
+  nativeBody: { fontFamily: fonts.body, fontSize: 13, lineHeight: 18 },
+  nativeCta: { fontFamily: fonts.semi, fontSize: 14, marginTop: 4 },
 });

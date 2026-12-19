@@ -93,17 +93,9 @@ export function shouldOpenDailyLimit(input: { isPro: boolean; remaining: number;
 
 const plural = (n: number, one: string, many: string) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
 
-export function remainingLine(remaining: number): string {
-  if (remaining <= 0) return 'No free cleanups left today';
-  return `${plural(remaining, 'free cleanup', 'free cleanups')} left today`;
-}
-
-/** Copy for a batch that crosses the limit. */
+/** Copy for a batch that crosses the free allowance. No counters, no countdown. */
 export function crossLimitMessage(remaining: number, total: number): string {
-  const lead =
-    remaining > 0
-      ? `You have ${plural(remaining, 'free cleanup', 'free cleanups')} left today.`
-      : `You have used today's ${FREE_DAILY_ACTIONS} free cleanups.`;
+  const lead = remaining > 0 ? `Free cleaning covers ${plural(remaining, 'item', 'items')} of this batch.` : 'Free cleaning has finished for now.';
   return `${lead} Pro cleans all ${total.toLocaleString('en-US')}.`;
 }
 

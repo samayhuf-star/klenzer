@@ -51,7 +51,7 @@ export type SwipeScreenMode = 'need-permission' | 'loading' | 'empty' | 'deck';
 
 /**
  * Swipe does not wait on the home clutter scan. A running scan must not trap the
- * screen on the sheep when this screen has already loaded library photos, and a
+ * screen on a spinner when this screen has already loaded library photos, and a
  * denied permission is not an endless loading state.
  */
 export function swipeScreenMode(input: { denied: boolean; loading: boolean; count: number }): SwipeScreenMode {

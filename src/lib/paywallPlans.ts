@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { Product } from 'expo-iap';
+import { advertisedTrialDays } from './introOffer';
 import { PRODUCT_CATALOG, type PlanKind, type ProductDef } from './products';
 
 export type Plan = ProductDef & {
@@ -11,7 +12,7 @@ export type Plan = ProductDef & {
 
 export type PlansLoad = { plans: Plan[]; error: string | null };
 
-const STORAGE_KEY = 'klenzer.plans.cache.v2';
+const STORAGE_KEY = 'klenzer.plans.cache.v3';
 
 /** USD placeholders when the store has not returned prices yet (first launch). */
 export const PAYWALL_FALLBACK_USD: Record<Exclude<PlanKind, 'extra'>, string> = {
@@ -36,12 +37,14 @@ let memoryLoad: PlansLoad | null = null;
 let hydrateStarted = false;
 const listeners = new Set<Listener>();
 
-function trialDaysFor(def: ProductDef, product: Product | null): number | null {
-  if (!product || def.type !== 'subs') return def.kind === 'yearly' ? 7 : null;
-  const iosTrial = (product as { introductoryPriceNumberOfPeriodsIOS?: number }).introductoryPriceNumberOfPeriodsIOS;
-  if (iosTrial && iosTrial > 0) return 7;
-  if (def.kind === 'yearly') return 7;
-  return null;
+/** Eligibility per subscription group id, filled by purchases.ts from StoreKit on iOS. */
+export type IntroEligibility = Record<string, boolean>;
+
+function trialDaysFor(def: ProductDef, product: Product | null, eligibility?: IntroEligibility): number | null {
+  if (!product || def.type !== 'subs') return null;
+  const group = (product as { subscriptionGroupIdIOS?: string | null }).subscriptionGroupIdIOS;
+  const eligible = group && eligibility ? eligibility[group] : undefined;
+  return advertisedTrialDays(product as never, eligible);
 }
 
 export function fallbackPlansLoad(): PlansLoad {
@@ -50,7 +53,8 @@ export function fallbackPlansLoad(): PlansLoad {
     price: PAYWALL_FALLBACK_USD[def.kind as Exclude<PlanKind, 'extra'>],
     product: null,
     pkg: null,
-    trialDays: def.type === 'subs' && def.kind === 'yearly' ? 7 : null,
+    // No store data yet, so no trial is promised.
+    trialDays: null,
   }));
   return { plans, error: null };
 }
@@ -66,7 +70,7 @@ function rowsToLoad(rows: StoredPlanRow[], productsById: Map<string, Product>): 
       price: row.price,
       product,
       pkg: null,
-      trialDays: row.trialDays ?? trialDaysFor(def, product),
+      trialDays: row.trialDays ?? null,
     });
   }
   return plans.length ? { plans, error: null } : fallbackPlansLoad();
@@ -112,14 +116,14 @@ export async function hydratePlansCacheFromStorage(): Promise<void> {
   }
 }
 
-export function plansLoadFromProducts(products: Product[]): PlansLoad {
+export function plansLoadFromProducts(products: Product[], eligibility?: IntroEligibility): PlansLoad {
   const byId = new Map(products.map((p) => [p.id, p]));
   const plans: Plan[] = [];
   const rows: StoredPlanRow[] = [];
   for (const def of PRODUCT_CATALOG) {
     const product = byId.get(def.id);
     if (!product) continue;
-    const trialDays = trialDaysFor(def, product);
+    const trialDays = trialDaysFor(def, product, eligibility);
     const currencyCode =
       (product as { currencyCode?: string; currency?: string }).currencyCode ??
       (product as { currency?: string }).currency ??

@@ -24,7 +24,7 @@ Committed for EAS builds: **krosz-apps** project (`GoogleService-Info.plist` + `
 
 ## Store screenshots (web demo)
 
-For marketing captures without a simulator, run Expo web with `EXPO_PUBLIC_SCREENSHOT_DEMO=1` (and `__DEV__` only — never in production). Open any route with `?demo=1` once per tab, or use `scripts/capture-store-web.mjs` after `npx expo start --web`. Demo assets are served from `public/demo/` and `public/mascot/`.
+For marketing captures without a simulator, run Expo web with `EXPO_PUBLIC_SCREENSHOT_DEMO=1` (and `__DEV__` only — never in production). Open any route with `?demo=1` once per tab, or use `scripts/capture-store-web.mjs` after `npx expo start --web`. Demo assets are served from `public/demo/`.
 
 ## OneSignal journeys
 

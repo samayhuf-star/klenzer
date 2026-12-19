@@ -18,3 +18,12 @@ export function formatDuration(seconds: number): string {
 export function formatDate(ts: number): string {
   return new Date(ts).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
 }
+
+/** Compact capacity label for the storage ring: "256 GB", "14.8 GB", "820 MB". */
+export function formatGB(bytes: number): string {
+  if (!isFinite(bytes) || bytes <= 0) return '0 GB';
+  const gb = bytes / 1e9;
+  if (gb >= 100) return `${Math.round(gb)} GB`;
+  if (gb >= 1) return `${gb.toFixed(1).replace(/\.0$/, '')} GB`;
+  return formatBytes(bytes);
+}

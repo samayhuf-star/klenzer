@@ -1,15 +1,15 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import * as MediaLibrary from 'expo-media-library/legacy';
-import { router } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Alert, PanResponder, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Alert, PanResponder, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Text } from '../components/AppText';
 import { Button } from '../components/Button';
-import { PastelScreen } from '../components/PastelScreen';
 import { PressableScale } from '../components/PressableScale';
-import { Sheep } from '../components/Sheep';
+import { Screen } from '../components/Screen';
+import { ScreenHeader } from '../components/ScreenHeader';
 import { formatBytes } from '../lib/format';
 import type { Item } from '../lib/scanner';
 import {
@@ -24,11 +24,14 @@ import {
   type SwipeProgress,
 } from '../lib/swipe-deck';
 import { useStore } from '../lib/store';
-import { colors, fonts, radius, shadow } from '../theme';
+import { fonts, radius, useElevation, useReduceMotion, useTheme } from '../theme';
+import type { ThemePalette } from '../theme';
 
 export default function SwipeOrganize() {
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
+  const { colors } = useTheme();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const { access, requestAccess, openSettings, startClean } = useStore();
   const [photos, setPhotos] = useState<SwipePhoto[]>([]);
   const [loading, setLoading] = useState(true);
@@ -38,7 +41,6 @@ export default function SwipeOrganize() {
   const mode = swipeScreenMode({ denied, loading, count: photos.length });
   const current = photos[progress.cursor];
   const finished = mode === 'deck' && progress.cursor >= photos.length;
-  const sheepSize = width < 380 ? 168 : 200;
   const reviewPhotos = photos.filter((photo) => progress.reviewIds.includes(photo.id));
 
   const load = useCallback(async (reset = false) => {
@@ -124,21 +126,15 @@ export default function SwipeOrganize() {
   };
 
   return (
-    <PastelScreen>
-      <View style={[styles.top, { paddingTop: insets.top + 6 }]}>
-        <PressableScale onPress={() => router.back()} accessibilityLabel="Back" style={styles.back}>
-          <Ionicons name="chevron-back" size={24} color={colors.ink} />
-        </PressableScale>
-        <Text style={styles.title}>Swipe to organize</Text>
-        <View style={{ width: 44 }} />
-      </View>
+    <Screen>
+      <ScreenHeader title="Swipe to organize" />
 
       {finished ? (
         <View style={[styles.emptyWrap, { paddingBottom: insets.bottom + 24 }]}>
-          <View style={styles.halo}>
-            <Sheep mood="celebrating" size={sheepSize} />
+          <View style={styles.halo} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+            <Ionicons name="checkmark-circle" size={84} color={colors.success} />
           </View>
-          <Text style={styles.headline}>All sorted for now</Text>
+          <Text style={styles.headline} accessibilityRole="header">All sorted for now</Text>
           <Text style={styles.body}>
             {reviewPhotos.length
               ? `${reviewPhotos.length} ${reviewPhotos.length === 1 ? 'photo is' : 'photos are'} set aside. They stay until you confirm a delete.`
@@ -149,10 +145,10 @@ export default function SwipeOrganize() {
         </View>
       ) : mode !== 'deck' ? (
         <View style={[styles.emptyWrap, { paddingBottom: insets.bottom + 24 }]}>
-          <View style={styles.halo}>
-            <Sheep mood={mode === 'loading' ? 'scanning' : 'happy'} size={sheepSize} />
+          <View style={styles.halo} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+            <Ionicons name={mode === 'loading' ? 'images' : denied ? 'lock-closed' : 'albums'} size={72} color={colors.accent} />
           </View>
-          <Text style={styles.headline}>
+          <Text style={styles.headline} accessibilityRole="header">
             {denied ? 'Photo access is off' : failed ? 'Photos did not open' : mode === 'loading' ? 'Opening your photos' : SWIPE_EMPTY.title}
           </Text>
           <Text style={styles.body}>
@@ -182,27 +178,30 @@ export default function SwipeOrganize() {
         </View>
       ) : (
         <View style={[styles.deckWrap, { paddingBottom: insets.bottom + 16 }]}>
-          <Text style={styles.count}>{photos.length - progress.cursor} left · {progress.reviewIds.length} set aside</Text>
-          {current && <SwipeCard key={current.id} photo={current} width={Math.min(width - 48, 420)} onSwipe={decide} />}
+          <Text style={styles.count} accessibilityLiveRegion="polite">{photos.length - progress.cursor} left · {progress.reviewIds.length} set aside</Text>
+          {current && <SwipeCard key={current.id} photo={current} width={Math.min(width - 48, 420)} onSwipe={decide} styles={styles} />}
           <View style={styles.actions}>
-            <PressableScale onPress={() => decide('left')} style={[styles.action, styles.review]} accessibilityLabel="Swipe left to review">
-              <Ionicons name="arrow-back" size={18} color={colors.blue} />
+            <PressableScale onPress={() => decide('left')} style={[styles.action, styles.review]} accessibilityLabel="Set aside for review" accessibilityHint="Marks this photo for review before any delete">
+              <Ionicons name="arrow-back" size={18} color={colors.accent} />
               <Text style={styles.actionText}>Review</Text>
             </PressableScale>
-            <PressableScale onPress={() => decide('right')} style={[styles.action, styles.keep]} accessibilityLabel="Swipe right to keep">
-              <Text style={[styles.actionText, { color: colors.mintDeep }]}>Keep</Text>
-              <Ionicons name="arrow-forward" size={18} color={colors.mintDeep} />
+            <PressableScale onPress={() => decide('right')} style={[styles.action, styles.keep]} accessibilityLabel="Keep photo" accessibilityHint="Keeps this photo and shows the next one">
+              <Text style={[styles.actionText, { color: colors.success }]}>Keep</Text>
+              <Ionicons name="arrow-forward" size={18} color={colors.success} />
             </PressableScale>
           </View>
           {progress.steps.length > 0 && <Button variant="ghost" label="Undo" onPress={undo} />}
           {reviewPhotos.length > 0 && <Button variant="danger" label={`Review ${reviewPhotos.length} to delete`} onPress={confirmReview} />}
         </View>
       )}
-    </PastelScreen>
+    </Screen>
   );
 }
 
-function SwipeCard({ photo, width, onSwipe }: { photo: SwipePhoto; width: number; onSwipe: (direction: 'left' | 'right') => void }) {
+function SwipeCard({ photo, width, onSwipe, styles }: { photo: SwipePhoto; width: number; onSwipe: (direction: 'left' | 'right') => void; styles: ReturnType<typeof makeStyles> }) {
+  const { colors } = useTheme();
+  const elevation = useElevation('raised');
+  const reduce = useReduceMotion();
   const x = useSharedValue(0);
   const pan = useMemo(
     () =>
@@ -216,24 +215,24 @@ function SwipeCard({ photo, width, onSwipe }: { photo: SwipePhoto; width: number
           if (gesture.dx > 90) onSwipe('right');
           else if (gesture.dx < -90) onSwipe('left');
           // eslint-disable-next-line react-hooks/immutability
-          else x.value = withSpring(0);
+          else x.value = reduce ? 0 : withSpring(0);
         },
       }),
-    [onSwipe, x],
+    [onSwipe, x, reduce],
   );
   const motion = useAnimatedStyle(() => ({
-    transform: [{ translateX: x.value }, { rotate: `${x.value / 18}deg` }],
+    transform: [{ translateX: x.value }, { rotate: reduce ? '0deg' : `${x.value / 18}deg` }],
   }));
   const reviewStamp = useAnimatedStyle(() => ({ opacity: x.value < -24 ? Math.min(1, -x.value / 120) : 0 }));
   const keepStamp = useAnimatedStyle(() => ({ opacity: x.value > 24 ? Math.min(1, x.value / 120) : 0 }));
   return (
-    <Animated.View style={[styles.card, { width, height: width * 1.05 }, motion]} {...pan.panHandlers}>
+    <Animated.View style={[styles.card, elevation, { width, height: width * 1.05 }, motion]} {...pan.panHandlers} accessible accessibilityLabel={`${photo.filename}, ${photo.size ? formatBytes(photo.size) : 'on this device'}`} accessibilityHint="Swipe right to keep, left to set aside. Or use the Keep and Review buttons.">
       <Image source={{ uri: photo.uri }} style={styles.photo} contentFit="cover" />
       <Animated.View style={[styles.stamp, styles.stampLeft, reviewStamp]}>
         <Text style={styles.stampText}>Review</Text>
       </Animated.View>
       <Animated.View style={[styles.stamp, styles.stampRight, keepStamp]}>
-        <Text style={[styles.stampText, { color: colors.mintDeep }]}>Keep</Text>
+        <Text style={[styles.stampText, { color: colors.success }]}>Keep</Text>
       </Animated.View>
       <View style={styles.caption}>
         <Text style={styles.filename} numberOfLines={1}>{photo.filename}</Text>
@@ -243,40 +242,29 @@ function SwipeCard({ photo, width, onSwipe }: { photo: SwipePhoto; width: number
   );
 }
 
-const styles = StyleSheet.create({
-  top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12 },
-  back: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  title: { fontFamily: fonts.bold, fontSize: 17, color: colors.ink },
-  emptyWrap: { flex: 1, paddingHorizontal: 24, alignItems: 'center', justifyContent: 'center', gap: 12 },
-  halo: {
-    width: '100%',
-    maxWidth: 340,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 28,
-    paddingVertical: 12,
-    backgroundColor: 'rgba(255,251,255,0.72)',
-    ...shadow,
-  },
-  headline: { fontFamily: fonts.display, fontSize: 30, lineHeight: 34, color: colors.ink, textAlign: 'center' },
-  body: { fontFamily: fonts.body, fontSize: 16, lineHeight: 23, color: colors.ink2, textAlign: 'center', maxWidth: 340 },
-  cues: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 8, marginVertical: 6 },
-  cue: { backgroundColor: colors.card, borderRadius: radius.pill, paddingHorizontal: 12, paddingVertical: 8, ...shadow },
-  cueText: { fontFamily: fonts.semi, fontSize: 13, color: colors.ink },
-  deckWrap: { flex: 1, alignItems: 'center', paddingHorizontal: 20, gap: 14, justifyContent: 'center' },
-  count: { fontFamily: fonts.semi, fontSize: 14, color: colors.ink2 },
-  card: { borderRadius: 28, overflow: 'hidden', backgroundColor: colors.card, ...shadow },
-  photo: { width: '100%', height: '82%' },
-  caption: { flex: 1, paddingHorizontal: 14, justifyContent: 'center' },
-  filename: { fontFamily: fonts.semi, fontSize: 15, color: colors.ink },
-  meta: { fontFamily: fonts.body, fontSize: 13, color: colors.ink3, marginTop: 2 },
-  actions: { flexDirection: 'row', gap: 12, width: '100%' },
-  action: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, borderRadius: 22, paddingVertical: 14, ...shadow },
-  review: { backgroundColor: colors.blueSoft },
-  keep: { backgroundColor: colors.mintSoft },
-  actionText: { fontFamily: fonts.bold, fontSize: 16, color: colors.blue },
-  stamp: { position: 'absolute', top: 18, borderWidth: 3, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 4, backgroundColor: 'rgba(255,251,255,0.9)' },
-  stampLeft: { left: 16, borderColor: colors.blue },
-  stampRight: { right: 16, borderColor: colors.mintDeep },
-  stampText: { fontFamily: fonts.bold, fontSize: 16, color: colors.blue },
-});
+const makeStyles = (colors: ThemePalette) =>
+  StyleSheet.create({
+    emptyWrap: { flex: 1, paddingHorizontal: 24, alignItems: 'center', justifyContent: 'center', gap: 12 },
+    halo: { width: 140, height: 140, borderRadius: 70, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.card, borderWidth: 1, borderColor: colors.cardBorder },
+    headline: { fontFamily: fonts.display, fontSize: 30, lineHeight: 34, color: colors.text, textAlign: 'center' },
+    body: { fontFamily: fonts.body, fontSize: 16, lineHeight: 23, color: colors.text2, textAlign: 'center', maxWidth: 340 },
+    cues: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 8, marginVertical: 6 },
+    cue: { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.cardBorder, borderRadius: radius.pill, paddingHorizontal: 12, paddingVertical: 8 },
+    cueText: { fontFamily: fonts.semi, fontSize: 13, color: colors.text },
+    deckWrap: { flex: 1, alignItems: 'center', paddingHorizontal: 20, gap: 14, justifyContent: 'center' },
+    count: { fontFamily: fonts.semi, fontSize: 14, color: colors.text2, fontVariant: ['tabular-nums'] },
+    card: { borderRadius: 28, overflow: 'hidden', backgroundColor: colors.card, borderWidth: 1 },
+    photo: { width: '100%', height: '82%' },
+    caption: { flex: 1, paddingHorizontal: 14, justifyContent: 'center' },
+    filename: { fontFamily: fonts.semi, fontSize: 15, color: colors.text },
+    meta: { fontFamily: fonts.body, fontSize: 13, color: colors.text2, marginTop: 2 },
+    actions: { flexDirection: 'row', gap: 12, width: '100%' },
+    action: { flex: 1, minHeight: 52, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, borderRadius: 22, paddingVertical: 14, borderWidth: 1, borderColor: colors.cardBorder },
+    review: { backgroundColor: colors.accentSoft },
+    keep: { backgroundColor: colors.successSoft },
+    actionText: { fontFamily: fonts.bold, fontSize: 16, color: colors.accent },
+    stamp: { position: 'absolute', top: 18, borderWidth: 3, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 4, backgroundColor: colors.card },
+    stampLeft: { left: 16, borderColor: colors.accent },
+    stampRight: { right: 16, borderColor: colors.success },
+    stampText: { fontFamily: fonts.bold, fontSize: 16, color: colors.accent },
+  });
