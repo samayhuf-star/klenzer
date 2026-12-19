@@ -29,6 +29,8 @@ import { usedRatio } from './storage';
 import { isScreenshotDemo, markScreenshotDemoUi, SCREENSHOT_DEMO_TEMP_BYTES, screenshotDemoDisk, screenshotDemoScanResult } from './screenshot-demo';
 import { initIAP, onEntitlementChange, refreshEntitlements } from './purchases';
 import { rewardedConvertActive } from './rewardedUnlock';
+import { endScanActivity, startScanActivity, syncWidgetSnapshot, updateScanActivity } from './liveActivity';
+import { reclaimableBytes } from './reclaim';
 import { idleScanUi, reduceScanUi, ScanUi, shouldKeepScanResult } from './scan-session';
 import { deleteItems, Item, Progress, ScanResult, scanLibrary } from './scanner';
 import { clearTemp, tempBytes } from './temp';
@@ -405,23 +407,28 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const t0 = Date.now();
     cue('scan_start');
     void track.scanStarted(result ? 'auto' : 'manual');
+    void startScanActivity();
+    let gbFound = 0;
     let pings = 0;
     try {
       const r = await scanLibrary(
         (next) => {
           if (local.cancelled) return;
           dispatchScan({ type: 'progress', generation, progress: next });
+          updateScanActivity(next.phase, next.done, next.total, gbFound / 1e9);
         },
         local,
         (partial) => {
           // Stream stage results straight onto Home; a cancelled or superseded scan never paints.
           if (!shouldKeepScanResult(scanUiRef.current, generation, local.cancelled)) return;
           setResult(partial);
+          gbFound = reclaimableBytes(partial);
           if (pings++ < 3) cue('discovery_ping');
         },
       );
       if (shouldKeepScanResult(scanUiRef.current, generation, local.cancelled)) {
         setResult(r);
+        gbFound = reclaimableBytes(r);
         setCachedSummary(summarizeNow(r));
         void saveSummary(r);
         void track.scanCompleted({
@@ -436,9 +443,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       recordNonFatal(e, 'scan');
     } finally {
       dispatchScan({ type: 'finish', generation, cancelled: local.cancelled });
+      void endScanActivity(gbFound / 1e9);
       refreshDisk();
     }
   }, [access, requestAccess, refreshDisk, dispatchScan, result]);
+
+  // Keep the Home Screen widget's App Group snapshot fresh (no-op off iOS / without the native module).
+  const widgetReclaim = result ? reclaimableBytes(result) : cachedSummaryReclaim(cachedSummary);
+  useEffect(() => {
+    syncWidgetSnapshot(disk.used, disk.total, widgetReclaim);
+  }, [disk.used, disk.total, widgetReclaim]);
 
   const cancelScan = useCallback(() => {
     // Drop the dashboard back to idle before the native page call returns.
@@ -724,4 +738,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [ready, onboarded, finishOnboarding, paywallPending, clearPaywallPending, access, canAskAgain, requestAccess, manageLimited, disk, refreshDisk, scanning, progress, result, scan, cancelScan, cleaning, startClean, startConvert, completeUnlock, isPro, freeLeft, tempSize, pending, dismissPending, openPhotos, reminders, setReminders, lifetimeFreed, lifetimeItems, lastFreed, cachedSummary, streakShown, newClutter],
   );
   return <StoreCtx.Provider value={value}>{children}</StoreCtx.Provider>;
+}
+
+function cachedSummaryReclaim(c: { reclaimBytes: number } | null | undefined): number {
+  return c ? c.reclaimBytes : 0;
 }

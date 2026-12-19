@@ -1,0 +1,10 @@
+{
+  "name": "klenzer-live-activity",
+  "version": "1.0.0",
+  "description": "Live Activity and widget snapshot bridge for Klenzer, iOS only.",
+  "main": "index.ts",
+  "types": "index.ts",
+  "license": "MIT",
+  "author": "Klenzer",
+  "peerDependencies": { "expo": "*", "react-native": "*" }
+}

@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { router, useFocusEffect } from 'expo-router';
-import { ReactNode, useCallback, useEffect } from 'react';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { ReactNode, useCallback, useEffect, useRef } from 'react';
 import { Alert, Platform, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -50,6 +50,7 @@ export default function Home() {
     cachedSummary, streak, newClutter, freeLeft, ready,
   } = useStore();
   const chrome = homeDashboard(scanning);
+  const { action } = useLocalSearchParams<{ action?: string }>();
 
   useFocusEffect(
     useCallback(() => {
@@ -126,6 +127,17 @@ export default function Home() {
       { text: 'Continue', onPress: () => startClean(plan) },
     ]);
   };
+
+  // Widget "Clean Now" deep link (klenzer://smart-clean): run Smart Clean once, then clear the param.
+  const smartCleanRef = useRef(smartClean);
+  useEffect(() => {
+    smartCleanRef.current = smartClean;
+  });
+  useEffect(() => {
+    if (action !== 'smart-clean' || !ready || (access !== 'granted' && access !== 'limited')) return;
+    router.setParams({ action: undefined });
+    smartCleanRef.current();
+  }, [action, ready, access]);
 
   const openReview = (kind: string) => {
     if (!result || result.partial) {
