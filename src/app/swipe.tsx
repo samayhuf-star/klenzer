@@ -7,9 +7,12 @@ import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-na
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '../components/AppText';
 import { Button } from '../components/Button';
+import { ContentContainer } from '../components/ContentContainer';
 import { PressableScale } from '../components/PressableScale';
 import { Screen } from '../components/Screen';
 import { ScreenHeader } from '../components/ScreenHeader';
+import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
+import { cue } from '../lib/feedback';
 import { formatBytes } from '../lib/format';
 import type { Item } from '../lib/scanner';
 import {
@@ -30,6 +33,8 @@ import type { ThemePalette } from '../theme';
 export default function SwipeOrganize() {
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
+  const layout = useResponsiveLayout();
+  const narrowWidth = layout.narrowMaxWidth;
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const { access, requestAccess, openSettings, startClean } = useStore();
@@ -101,10 +106,14 @@ export default function SwipeOrganize() {
 
   const decide = (direction: 'left' | 'right') => {
     if (!current) return;
+    cue('swipe');
     setProgress((state) => applySwipe(state, current.id, direction));
   };
 
-  const undo = () => setProgress((state) => undoSwipe(state));
+  const undo = () => {
+    cue('swipe');
+    setProgress((state) => undoSwipe(state));
+  };
 
   const confirmReview = () => {
     if (!reviewPhotos.length) return;
@@ -128,7 +137,7 @@ export default function SwipeOrganize() {
   return (
     <Screen>
       <ScreenHeader title="Swipe to organize" />
-
+      <ContentContainer narrow>
       {finished ? (
         <View style={[styles.emptyWrap, { paddingBottom: insets.bottom + 24 }]}>
           <View style={styles.halo} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
@@ -179,7 +188,7 @@ export default function SwipeOrganize() {
       ) : (
         <View style={[styles.deckWrap, { paddingBottom: insets.bottom + 16 }]}>
           <Text style={styles.count} accessibilityLiveRegion="polite">{photos.length - progress.cursor} left · {progress.reviewIds.length} set aside</Text>
-          {current && <SwipeCard key={current.id} photo={current} width={Math.min(width - 48, 420)} onSwipe={decide} styles={styles} />}
+          {current && <SwipeCard key={current.id} photo={current} width={Math.min(width - 48, 420, narrowWidth - 40)} onSwipe={decide} styles={styles} />}
           <View style={styles.actions}>
             <PressableScale onPress={() => decide('left')} style={[styles.action, styles.review]} accessibilityLabel="Set aside for review" accessibilityHint="Marks this photo for review before any delete">
               <Ionicons name="arrow-back" size={18} color={colors.accent} />
@@ -194,6 +203,7 @@ export default function SwipeOrganize() {
           {reviewPhotos.length > 0 && <Button variant="danger" label={`Review ${reviewPhotos.length} to delete`} onPress={confirmReview} />}
         </View>
       )}
+      </ContentContainer>
     </Screen>
   );
 }

@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { AppState, Platform } from 'react-native';
 import { loadAdRemoteConfig } from '../lib/adRemoteConfig';
+import { track } from '../lib/analytics';
 import { canShowFullscreenAd, hasCompletedFirstLaunch, loadAdSessionState, recordFullscreenShown } from '../lib/adSession';
 import { adsConsentReady, prepareAdsConsent } from '../lib/consent';
 
@@ -35,6 +36,7 @@ export function AppOpenAds({ isSubscriber, onboarded }: Props) {
         try {
           await current.show();
           recordFullscreenShown();
+          void track.adImpression('app_open', 'warm_start');
           current.load();
         } catch {}
       });

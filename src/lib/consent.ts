@@ -14,9 +14,14 @@ export async function prepareAdsConsent(): Promise<boolean> {
     if (Platform.OS !== 'ios' && Platform.OS !== 'android') return false;
     try {
       if (Platform.OS === 'ios') {
-        const { getTrackingPermissionsAsync, requestTrackingPermissionsAsync } = await import('expo-tracking-transparency');
-        const cur = await getTrackingPermissionsAsync();
-        if (cur.status === 'undetermined') await requestTrackingPermissionsAsync();
+        // ATT can be unavailable (iPad / Apple Silicon Mac windows, simulators). Never let that block consent or ads init.
+        try {
+          const { getTrackingPermissionsAsync, requestTrackingPermissionsAsync } = await import('expo-tracking-transparency');
+          const cur = await getTrackingPermissionsAsync();
+          if (cur.status === 'undetermined') await requestTrackingPermissionsAsync();
+        } catch (e) {
+          console.log('[klenzer-consent] ATT unavailable', e);
+        }
       }
 
       const mobileAdsMod = await import('react-native-google-mobile-ads');

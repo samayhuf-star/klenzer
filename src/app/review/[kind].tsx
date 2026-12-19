@@ -1,5 +1,4 @@
 import { Ionicons } from '@expo/vector-icons';
-import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import { useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -7,6 +6,9 @@ import { Alert, FlatList, Platform, Pressable, StyleSheet, useWindowDimensions, 
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '../../components/AppText';
 import { Button } from '../../components/Button';
+import { ContentContainer } from '../../components/ContentContainer';
+import { useResponsiveLayout } from '../../hooks/useResponsiveLayout';
+import { safeHaptic } from '../../lib/feedback';
 import { Screen } from '../../components/Screen';
 import { ScreenHeader } from '../../components/ScreenHeader';
 import { formatBytes, formatDate, formatDuration } from '../../lib/format';
@@ -31,7 +33,10 @@ export default function Review() {
   const { colors, isDark } = useTheme();
   const styles = useMemo(() => makeStyles(colors, isDark), [colors, isDark]);
   const insets = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
+  const { width: windowWidth } = useWindowDimensions();
+  const layout = useResponsiveLayout();
+  // Wide windows (iPad / Mac): a centered column and a denser grid, so thumbnails never stretch.
+  const width = Math.min(windowWidth, layout.contentMaxWidth);
   const [videoBytes, setVideoBytes] = useState<Map<string, number>>(new Map());
 
   const groups = useMemo(() => result?.duplicates ?? [], [result]);
@@ -61,7 +66,7 @@ export default function Review() {
   const chosenVideoBytes = chosen.reduce((n, i) => n + (videoBytes.get(i.id) ?? 0), 0);
 
   const toggle = useCallback((id: string) => {
-    Haptics.selectionAsync().catch(() => {});
+    safeHaptic('select');
     setSel((s) => {
       const n = new Set(s);
       if (n.has(id)) n.delete(id);
@@ -96,7 +101,7 @@ export default function Review() {
   };
 
   const gap = 6;
-  const cols = 3;
+  const cols = layout.isExtraWide ? 6 : layout.isWide ? 4 : 3;
   const cell = (width - 40 - gap * (cols - 1)) / cols;
   const limitLabel = !isPro && freeLeft <= 0 && chosen.length > 0;
 
@@ -118,7 +123,7 @@ export default function Review() {
   return (
     <Screen>
       <ScreenHeader title={COPY[kind].title} />
-
+      <ContentContainer>
       {kind === 'duplicates' ? (
         <FlatList
           data={groups}
@@ -150,8 +155,9 @@ export default function Review() {
           renderItem={({ item }) => renderThumb(item, cell)}
         />
       )}
+      </ContentContainer>
 
-      <View style={[styles.bar, { paddingBottom: insets.bottom + 12 }]}>
+      <View style={[styles.bar, { paddingBottom: insets.bottom + 12 }, layout.isWide && { alignSelf: 'center', width: '100%', maxWidth: layout.narrowMaxWidth + 80, left: undefined, right: undefined }]}>
         {kind === 'live' && Platform.OS === 'ios' && (
           <>
             <Button

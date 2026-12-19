@@ -8,10 +8,15 @@ import { Platform, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AnimatedSplash } from '../components/AnimatedSplash';
 import { AppOpenAds } from '../components/AppOpenAds';
-import { initAnalytics } from '../lib/analytics';
+import { ErrorBoundary } from '../components/ErrorBoundary';
+import { initAnalytics, track } from '../lib/analytics';
+import { initCrashlytics, recordNonFatal } from '../lib/crashlytics';
+import { initSfx } from '../lib/sfx';
+import { listenForNotificationOpens } from '../lib/reminders';
+import { markLaunch } from '../lib/winback';
 import { prefetchPlansAtLaunch } from '../lib/purchases';
 import { markScreenshotDemoUi } from '../lib/screenshot-demo';
-import { initOneSignal } from '../lib/push';
+import { initOneSignal, listenForPushOpens } from '../lib/push';
 import { StoreProvider, useStore } from '../lib/store';
 import { ReduceMotionProvider, ThemeProvider, useTheme } from '../theme';
 
@@ -71,15 +76,34 @@ export default function RootLayout() {
     prefetchPlansAtLaunch();
     initOneSignal();
     void initAnalytics();
+    void initCrashlytics();
+    void initSfx();
+    void markLaunch();
+    const stopLocal = listenForNotificationOpens();
+    const stopPush = listenForPushOpens((kind) => void track.notificationOpened(kind, 'push'));
+    // Unhandled JS errors outside React render (timers, promises) are reported as non-fatals, then the default handler runs.
+    const eu = (globalThis as unknown as { ErrorUtils?: { getGlobalHandler: () => (e: unknown, fatal?: boolean) => void; setGlobalHandler: (h: (e: unknown, fatal?: boolean) => void) => void } }).ErrorUtils;
+    const prev = eu?.getGlobalHandler?.();
+    eu?.setGlobalHandler?.((e, fatal) => {
+      recordNonFatal(e, fatal ? 'global_fatal' : 'global_error');
+      prev?.(e, fatal);
+    });
+    return () => {
+      stopLocal();
+      stopPush();
+      if (prev) eu?.setGlobalHandler?.(prev);
+    };
   }, []);
 
   return (
     <SafeAreaProvider>
       <ThemeProvider>
         <ReduceMotionProvider>
-          <StoreProvider>
-            <Shell />
-          </StoreProvider>
+          <ErrorBoundary>
+            <StoreProvider>
+              <Shell />
+            </StoreProvider>
+          </ErrorBoundary>
         </ReduceMotionProvider>
       </ThemeProvider>
     </SafeAreaProvider>

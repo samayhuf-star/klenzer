@@ -1,5 +1,6 @@
 import { Platform } from 'react-native';
 import { loadAdRemoteConfig } from './adRemoteConfig';
+import { track } from './analytics';
 import { canShowFullscreenAd, loadAdSessionState, markPaywallOrPurchasePrompt, recordFullscreenShown } from './adSession';
 import { adsConsentReady, prepareAdsConsent } from './consent';
 import { grantRewardedConvert } from './rewardedUnlock';
@@ -42,20 +43,23 @@ export async function preloadInterstitial(isSubscriber: boolean): Promise<void> 
   }
 }
 
-export async function maybeShowInterstitial(isSubscriber: boolean, reason: 'done' | 'post_scan'): Promise<void> {
-  if (subscriberBlocked(isSubscriber)) return;
+/** Resolves true only when an interstitial was actually shown (callers use it to keep review prompts away from ads). */
+export async function maybeShowInterstitial(isSubscriber: boolean, reason: 'done' | 'post_scan'): Promise<boolean> {
+  if (subscriberBlocked(isSubscriber)) return false;
   const { caps } = await loadAdRemoteConfig();
-  if (!canShowFullscreenAd(caps)) return;
+  if (!canShowFullscreenAd(caps)) return false;
   if (!interstitial || !interstitialLoaded) {
     await preloadInterstitial(isSubscriber);
-    return;
+    return false;
   }
   try {
     await interstitial.show();
     recordFullscreenShown();
-    void reason;
+    void track.adImpression('interstitial', reason);
+    return true;
   } catch (e) {
     console.log('[klenzer-ads] interstitial show', e);
+    return false;
   }
 }
 
@@ -70,10 +74,11 @@ export async function showRewardedForConvert(isSubscriber: boolean): Promise<'gr
       let earned = false;
       const unsub = [
         ad.addAdEventListener(RewardedAdEventType.LOADED, () => {
-          ad.show().catch(() => resolve('unavailable'));
+          ad.show().then(() => void track.adImpression('rewarded', 'convert')).catch(() => resolve('unavailable'));
         }),
         ad.addAdEventListener(RewardedAdEventType.EARNED_REWARD, () => {
           earned = true;
+          void track.adRewarded('convert', 1);
         }),
         ad.addAdEventListener(AdEventType.CLOSED, async () => {
           unsub.forEach((u) => u());

@@ -10,14 +10,20 @@
     "backgroundColor": "#070A16",
     "ios": {
       "bundleIdentifier": "com.krosz.klenzer",
-      "supportsTablet": false,
+      "supportsTablet": true,
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
         "NSUserTrackingUsageDescription": "Klenzer uses this to show relevant ads to free users. Pro subscribers do not see ads.",
         "UIBackgroundModes": [
           "remote-notification"
         ],
-        "NSLocationWhenInUseUsageDescription": "Klenzer does not use your location. This notice is included because the advertising SDK in the app can access location if you allow it."
+        "NSLocationWhenInUseUsageDescription": "Klenzer does not use your location. This notice is included because the advertising SDK in the app can access location if you allow it.",
+        "UISupportedInterfaceOrientations~ipad": [
+          "UIInterfaceOrientationPortrait",
+          "UIInterfaceOrientationPortraitUpsideDown",
+          "UIInterfaceOrientationLandscapeLeft",
+          "UIInterfaceOrientationLandscapeRight"
+        ]
       },
       "privacyManifests": {
         "NSPrivacyAccessedAPITypes": [
@@ -197,7 +203,9 @@
         {
           "userTrackingPermission": "Klenzer uses this to show relevant ads to free users. Pro subscribers do not see ads."
         }
-      ]
+      ],
+      "expo-audio",
+      "@react-native-firebase/crashlytics"
     ],
     "experiments": {
       "typedRoutes": true

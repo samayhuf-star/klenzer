@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 import { loadAdRemoteConfig } from '../lib/adRemoteConfig';
+import { track } from '../lib/analytics';
 import { adsConsentReady, prepareAdsConsent } from '../lib/consent';
 import { fonts, radius, useTheme } from '../theme';
 import { Text } from './AppText';
@@ -29,7 +30,7 @@ export function HomeBannerAd({ isSubscriber }: Props) {
   return (
     <View style={styles.bannerWrap} testID="home-banner-ad">
       <Text style={[styles.adLabel, { color: colors.text3 }]}>Sponsored</Text>
-      <BannerAd unitId={unitId} size={BannerAdSize.ANCHORED_ADAPTIVE_BANNER} requestOptions={{ requestNonPersonalizedAdsOnly: false }} />
+      <BannerAd unitId={unitId} size={BannerAdSize.ANCHORED_ADAPTIVE_BANNER} requestOptions={{ requestNonPersonalizedAdsOnly: false }} onAdLoaded={() => void track.adImpression('banner', 'home')} />
     </View>
   );
 }
@@ -51,7 +52,10 @@ export function ToolsNativeAd({ isSubscriber }: Props) {
       try {
         const { NativeAd } = await import('react-native-google-mobile-ads');
         const ad = await NativeAd.createForAdRequest(units.native);
-        if (alive) setNativeAd(ad);
+        if (alive) {
+          setNativeAd(ad);
+          void track.adImpression('native', 'home_tools');
+        }
       } catch {}
     })();
     return () => {

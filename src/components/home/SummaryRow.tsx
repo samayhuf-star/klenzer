@@ -1,8 +1,10 @@
 import { Ionicons } from '@expo/vector-icons';
 import { StyleSheet, View } from 'react-native';
-import { fonts, MAX_FONT_SCALE, radius, useTheme } from '../../theme';
+import Animated, { FadeInRight } from 'react-native-reanimated';
+import { fonts, MAX_FONT_SCALE, radius, useReduceMotion, useTheme } from '../../theme';
 import { Text } from '../AppText';
 import { PressableScale } from '../PressableScale';
+import { RollingNumber } from '../RollingNumber';
 
 type Props = {
   icon: keyof typeof Ionicons.glyphMap;
@@ -14,12 +16,16 @@ type Props = {
   spoken: string;
   onPress: () => void;
   testID?: string;
+  /** Position in the stack: rows spring in one after another (staggered). */
+  index?: number;
 };
 
 /** One of the three stacked rows on the right of the hero: tinted badge, label, bold count, chevron. */
-export function SummaryRow({ icon, tone, soft, label, count, spoken, onPress, testID }: Props) {
+export function SummaryRow({ icon, tone, soft, label, count, spoken, onPress, testID, index = 0 }: Props) {
   const { colors } = useTheme();
+  const reduce = useReduceMotion();
   return (
+    <Animated.View entering={reduce ? undefined : FadeInRight.delay(160 + index * 90).springify().damping(15).stiffness(150)}>
     <PressableScale
       testID={testID}
       onPress={onPress}
@@ -33,12 +39,11 @@ export function SummaryRow({ icon, tone, soft, label, count, spoken, onPress, te
         <Text style={[styles.label, { color: colors.text2 }]} numberOfLines={2} maxFontSizeMultiplier={MAX_FONT_SCALE.chrome}>
           {label}
         </Text>
-        <Text style={[styles.count, { color: colors.text }]} maxFontSizeMultiplier={MAX_FONT_SCALE.hero}>
-          {count}
-        </Text>
+        <RollingNumber text={count} style={[styles.count, { color: colors.text }]} lineHeight={22} />
       </View>
       <Ionicons name="chevron-forward" size={16} color={colors.text3} />
     </PressableScale>
+    </Animated.View>
   );
 }
 

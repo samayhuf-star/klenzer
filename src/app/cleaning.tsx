@@ -1,5 +1,4 @@
 import { Ionicons } from '@expo/vector-icons';
-import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
 import { useEffect } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
@@ -7,9 +6,12 @@ import Animated, { FadeInDown, FadeInUp, LinearTransition, useAnimatedStyle, wit
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '../components/AppText';
 import { Button } from '../components/Button';
+import { CleanupCelebration } from '../components/CleanupCelebration';
+import { ContentContainer } from '../components/ContentContainer';
 import { CountUp } from '../components/CountUp';
 import { Screen } from '../components/Screen';
 import { ScanPulse } from '../components/ScanPulse';
+import { cue } from '../lib/feedback';
 import { formatBytes } from '../lib/format';
 import { KINDS, kindTone } from '../lib/kinds';
 import { CleanRow, useStore } from '../lib/store';
@@ -25,14 +27,16 @@ export default function Cleaning() {
 
   useEffect(() => {
     if (phase === 'finished') {
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-      const t = setTimeout(() => router.replace('/done'), 900);
+      cue('cleanup_complete');
+      // Let the celebration play (orb pull, burst, bloom) before moving on; Reduce Motion skips straight ahead.
+      const t = setTimeout(() => router.replace('/done'), reduce ? 900 : 2600);
       return () => clearTimeout(t);
     }
-  }, [phase]);
+  }, [phase, reduce]);
 
   const rows = cleaning?.rows ?? [];
   const finishedRows = rows.filter((r) => r.status === 'done').length;
+  const freedLabel = (cleaning?.freed ?? 0) > 0 ? `+${formatBytes(cleaning!.freed)} ${converting ? 'Ready' : 'Freed'}` : 'All tidy';
   const headline = converting
     ? phase === 'cancelled'
       ? 'Nothing was converted'
@@ -51,17 +55,18 @@ export default function Cleaning() {
 
   return (
     <Screen>
+      <ContentContainer narrow>
       <View style={[styles.root, { paddingTop: insets.top + 24, paddingBottom: insets.bottom + 20 }]}>
         <View style={{ alignItems: 'center', gap: 8 }}>
           {phase === 'finished' ? (
-            <Ionicons name="checkmark-circle" size={96} color={colors.success} accessibilityElementsHidden />
+            <CleanupCelebration label={freedLabel} size={190} />
           ) : phase === 'working' && !reduce ? (
             <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants"><ScanPulse size={140} icon="sparkles" color={colors.accent} /></View>
           ) : (
             <Ionicons name={phase === 'working' ? 'sparkles' : 'alert-circle'} size={88} color={phase === 'working' ? colors.accent : colors.warning} accessibilityElementsHidden />
           )}
-          <Text style={[styles.title, { color: colors.text }]} accessibilityRole="header" accessibilityLiveRegion="polite" maxFontSizeMultiplier={MAX_FONT_SCALE.title}>{headline}</Text>
-          {(cleaning?.freed ?? 0) > 0 || phase === 'working' ? (
+          <Text style={[styles.title, { color: colors.text }, phase === 'finished' && { fontSize: 22, opacity: 0.8 }]} accessibilityRole="header" accessibilityLiveRegion="polite" maxFontSizeMultiplier={MAX_FONT_SCALE.title}>{headline}</Text>
+          {phase === 'working' ? (
             <CountUp
               value={rows.reduce((n, r) => n + (r.status === 'done' ? r.bytes : 0), 0)}
               format={(n) => (converting ? `${formatBytes(n)} ready to free` : `${formatBytes(n)} cleared`)}
@@ -89,6 +94,7 @@ export default function Cleaning() {
         <View style={{ flex: 1 }} />
         {(phase === 'cancelled' || phase === 'error') && <Button variant="light" label="Back" onPress={() => router.back()} />}
       </View>
+      </ContentContainer>
     </Screen>
   );
 }

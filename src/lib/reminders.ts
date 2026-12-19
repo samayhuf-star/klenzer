@@ -2,25 +2,19 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 import { formatBytes } from './format';
+import { track } from './analytics';
 import { disablePush, enablePush, syncPush } from './push';
+import { planReminders, ReminderSpec } from './reminderPlan';
 
 /**
  * Local, on-device reminders. These are scheduled by the phone itself and need no server.
  * Remote push (OneSignal) is separate and lives in ./push; it is switched by the same opt-in.
- * Reminders are opt-in. Locally we schedule at most two helpful nudges per day (morning + evening).
+ * Reminders are opt-in. The plan is rolling and repeating (see ./reminderPlan): a daily + weekly trigger never
+ * expire, and Day 1 / 3 / 7 / >80%-storage nudges are re-planned on every app open, so there is no 3-day cliff.
  * OneSignal handles additional remote tips — cap journeys in the dashboard to 2–3 helpful messages per day.
  */
 const KEY = 'klenzer.reminders.v1';
 const CHANNEL = 'reminders';
-const DAILY_REMINDER_HOURS = [10, 18];
-
-const COPY = [
-  { title: 'Quick tidy?', body: 'A 1-minute scan can show new duplicates and screenshots piling up in your camera roll.' },
-  { title: 'Your camera roll grows every day', body: 'See what’s taking up space now. You choose what goes; nothing is deleted without your OK.' },
-  { title: 'Screenshots add up', body: 'Open Klenzer to review new screenshots and big videos. Takes about a minute.' },
-  { title: 'Time for a storage check', body: 'Scan your library to see what’s worth clearing. Everything stays on your device.' },
-  { title: 'Still need more space?', body: 'A fresh scan finds duplicates and large videos you may have added since last time.' },
-];
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: false, shouldSetBadge: false }),
@@ -49,15 +43,17 @@ export async function permissionState(): Promise<'granted' | 'denied' | 'undeter
   }
 }
 
-const at = (daysFromNow: number, hour: number) => {
-  const d = new Date();
-  d.setDate(d.getDate() + daysFromNow);
-  d.setHours(hour, 0, 0, 0);
-  return d;
-};
+function toTrigger(spec: ReminderSpec, channelId?: string): Notifications.NotificationTriggerInput {
+  const T = Notifications.SchedulableTriggerInputTypes;
+  if (spec.trigger === 'daily') return { type: T.DAILY, hour: spec.hour, minute: spec.minute, channelId };
+  if (spec.trigger === 'weekly') return { type: T.WEEKLY, weekday: spec.weekday, hour: spec.hour, minute: spec.minute, channelId };
+  return { type: T.DATE, date: new Date(spec.at), channelId };
+}
 
-/** Clears and re-plans every reminder, counted from now (call on each app open). */
-export async function scheduleReminders(opts: { pendingBytes?: number } = {}): Promise<void> {
+export type ReminderContext = { pendingBytes?: number; usedRatio?: number; newClutterCount?: number; streak?: number };
+
+/** Clears and re-plans every reminder (call on each app open). Repeating triggers survive between opens. */
+export async function scheduleReminders(opts: ReminderContext = {}): Promise<void> {
   try {
     await Notifications.cancelAllScheduledNotificationsAsync();
     const on = (await remindersPref()) && (await permissionState()) === 'granted';
@@ -67,34 +63,31 @@ export async function scheduleReminders(opts: { pendingBytes?: number } = {}): P
       await Notifications.setNotificationChannelAsync(CHANNEL, { name: 'Reminders', importance: Notifications.AndroidImportance.DEFAULT });
     }
     const channelId = Platform.OS === 'android' ? CHANNEL : undefined;
-
-    if (opts.pendingBytes && opts.pendingBytes > 0) {
+    const specs = planReminders({ now: new Date(), fmtBytes: formatBytes, ...opts });
+    for (const spec of specs) {
       await Notifications.scheduleNotificationAsync({
-        content: {
-          title: 'Finish freeing your space',
-          body: `${formatBytes(opts.pendingBytes)} is still in Recently Deleted. Empty it in Photos to get the space back.`,
-        },
-        trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: at(1, DAILY_REMINDER_HOURS[0]), channelId },
+        content: { title: spec.title, body: spec.body, data: { kind: spec.kind, source: 'klenzer_local' } },
+        trigger: toTrigger(spec, channelId),
       });
-    }
-    for (let day = 0; day < 3; day++) {
-      for (let h = 0; h < DAILY_REMINDER_HOURS.length; h++) {
-        const d = new Date();
-        d.setDate(d.getDate() + day);
-        d.setHours(DAILY_REMINDER_HOURS[h], 0, 0, 0);
-        if (d.getTime() <= Date.now()) continue;
-        const copy = COPY[(day * DAILY_REMINDER_HOURS.length + h) % COPY.length];
-        await Notifications.scheduleNotificationAsync({
-          content: copy,
-          trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: d, channelId },
-        });
-      }
     }
   } catch {}
 }
 
+/** Logs `notification_opened` when someone taps a local reminder. Returns an unsubscribe. */
+export function listenForNotificationOpens(): () => void {
+  try {
+    const sub = Notifications.addNotificationResponseReceivedListener((resp) => {
+      const data = resp.notification.request.content.data as { kind?: string } | undefined;
+      void track.notificationOpened(data?.kind ?? 'unknown', 'local');
+    });
+    return () => sub.remove();
+  } catch {
+    return () => {};
+  }
+}
+
 /** Asks the OS for permission (first call shows the system prompt). Returns whether reminders are now on. */
-export async function enableReminders(pendingBytes?: number): Promise<boolean> {
+export async function enableReminders(ctx: ReminderContext = {}): Promise<boolean> {
   try {
     let state = await permissionState();
     if (state === 'undetermined') {
@@ -104,7 +97,7 @@ export async function enableReminders(pendingBytes?: number): Promise<boolean> {
     if (state !== 'granted') return false;
     await savePref(true);
     await enablePush();
-    await scheduleReminders({ pendingBytes });
+    await scheduleReminders(ctx);
     return true;
   } catch {
     return false;

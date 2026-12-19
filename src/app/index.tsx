@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, useFocusEffect } from 'expo-router';
-import { ReactNode, useCallback } from 'react';
+import { ReactNode, useCallback, useEffect } from 'react';
 import { Alert, Platform, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -10,6 +10,9 @@ import { Text } from '../components/AppText';
 import { Button } from '../components/Button';
 import { Card } from '../components/Card';
 import { CountUp } from '../components/CountUp';
+import { DailyModule } from '../components/DailyModule';
+import { RadarSweep } from '../components/RadarSweep';
+import { RollingNumber } from '../components/RollingNumber';
 import { CategoryCard } from '../components/home/CategoryCard';
 import { FloatingDock } from '../components/home/FloatingDock';
 import { SmartCleanButton } from '../components/home/SmartCleanButton';
@@ -19,7 +22,10 @@ import { PressableScale } from '../components/PressableScale';
 import { Ring } from '../components/Ring';
 import { Screen } from '../components/Screen';
 import { ThemeToggle } from '../components/ThemeToggle';
+import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
+import { track } from '../lib/analytics';
 import { formatBytes, formatGB } from '../lib/format';
+import { smartCleanGate } from '../lib/paywallTrigger';
 import { AI_SUBTITLE, CONTACT_SUBTITLE, DockId, homeCounts, homeDashboard, photoSubtitle, videoSubtitle } from '../lib/home-dashboard';
 import { KINDS, kindTone } from '../lib/kinds';
 import { reclaimableBytes } from '../lib/reclaim';
@@ -28,15 +34,20 @@ import { useStore } from '../lib/store';
 import { usedRatio } from '../lib/storage';
 import { fonts, MAX_FONT_SCALE, MIN_TARGET, radius, useElevation, useReduceMotion, useTheme } from '../theme';
 
+/** One automatic deep scan per app launch. */
+let autoScanned = false;
+
 export default function Home() {
   const insets = useSafeAreaInsets();
   const { width, fontScale } = useWindowDimensions();
+  const layout = useResponsiveLayout();
   const { colors, isDark } = useTheme();
   const reduce = useReduceMotion();
   const heroElevation = useElevation('raised');
   const {
     disk, access, canAskAgain, requestAccess, openSettings, manageLimited, scanning, progress, result, scan, cancelScan,
     lifetimeFreed, lifetimeItems, refreshDisk, tempSize, startClean, pending, dismissPending, openPhotos, isPro,
+    cachedSummary, streak, newClutter, freeLeft, ready,
   } = useStore();
   const chrome = homeDashboard(scanning);
 
@@ -48,22 +59,33 @@ export default function Home() {
     }, [refreshDisk]),
   );
 
+  // Progressive scan: Home paints instantly (cached counts), then one deep scan per launch streams live updates in.
+  useEffect(() => {
+    if (!ready || autoScanned || scanning || result || (access !== 'granted' && access !== 'limited')) return;
+    autoScanned = true;
+    void scan();
+  }, [ready, access, scanning, result, scan]);
+
   const ratio = usedRatio(disk.used, disk.total);
   const usedPct = disk.total ? Math.round(ratio * 100) : 0;
-  const reclaim = reclaimableBytes(result);
+  // While a deep scan streams (result.partial), duplicate counts still come from the last scan so the number does not flash to 0.
+  const live = !!result;
+  const stale = !!cachedSummary && (!result || !!result.partial);
+  const reclaim = live && !result.partial ? reclaimableBytes(result) : Math.max(reclaimableBytes(result), stale ? cachedSummary!.reclaimBytes : 0);
   const counts = homeCounts({
-    scanned: !!result,
-    duplicatePhotos: result ? dupExtraCount(result.duplicates) : 0,
-    largeVideos: result?.largeVideos.length ?? 0,
-    screenshots: result?.screenshots.length ?? 0,
+    scanned: live || !!cachedSummary,
+    duplicatePhotos: live && !result.partial ? dupExtraCount(result.duplicates) : stale ? cachedSummary!.duplicatePhotos : 0,
+    largeVideos: live && (!result.partial || result.largeVideos.length) ? result.largeVideos.length : stale ? cachedSummary!.largeVideos : 0,
+    screenshots: live ? result.screenshots.length : (cachedSummary?.screenshots ?? 0),
     reclaimBytes: reclaim,
   });
   const denied = access === 'denied';
   const pct = progress && progress.total ? Math.round((progress.done / progress.total) * 100) : 0;
-  const phase = progress?.phase === 'measuring' ? 'Measuring file sizes' : 'Reading your library';
+  const phase = progress?.phase === 'comparing' ? 'Comparing look-alikes' : progress?.phase === 'measuring' ? 'Measuring file sizes' : 'Reading your library';
   // At large Dynamic Type sizes the ring and rows no longer fit side by side, so they stack.
   const isStacked = fontScale > 1.3 || width < 340;
-  const ringSize = isStacked ? Math.min(200, width - 120) : Math.min(156, (width - 36) * 0.44);
+  const ringSize = isStacked ? Math.min(200, width - 120) : layout.isWide ? 200 : Math.min(156, (width - 36) * 0.44);
+  const sidePad = Math.max(layout.gutter, (width - layout.contentMaxWidth) / 2 + layout.gutter);
 
   const enter = (delay: number) => (reduce ? undefined : FadeInDown.delay(delay).duration(420).springify().damping(18));
 
@@ -91,6 +113,14 @@ export default function Home() {
       Alert.alert('Nothing to clean right now', 'Open a category below to review items yourself. Nothing is deleted until you confirm.');
       return;
     }
+    const planItems = plan.reduce((n, p) => n + (p.kind === 'temp' ? 1 : p.items.length), 0);
+    const gate = smartCleanGate({ isPro, planItems, remaining: freeLeft });
+    if (gate.action === 'paywall') {
+      // Free quota is spent: go straight to the paywall at the moment of intent instead of a dead-end confirm.
+      void track.quotaHit('smart-clean', gate.blocked);
+      router.push({ pathname: '/paywall', params: { placement: gate.placement } });
+      return;
+    }
     Alert.alert('Clean these items?', 'Your phone will ask you to confirm before any photo or video is deleted.', [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Continue', onPress: () => startClean(plan) },
@@ -98,7 +128,7 @@ export default function Home() {
   };
 
   const openReview = (kind: string) => {
-    if (!result) {
+    if (!result || result.partial) {
       void scan();
       return;
     }
@@ -124,7 +154,7 @@ export default function Home() {
         <Animated.View
           entering={enter(0)}
           testID="home-storage"
-          style={[styles.hero, { backgroundColor: colors.hero, borderColor: colors.heroBorder, paddingTop: insets.top + 8 }, heroElevation]}>
+          style={[styles.hero, { backgroundColor: colors.hero, borderColor: colors.heroBorder, paddingTop: insets.top + 8, paddingHorizontal: sidePad }, heroElevation]}>
           <LinearGradient
             pointerEvents="none"
             colors={[`${colors.ring[0]}${isDark ? '2E' : '1A'}`, `${colors.ring[2]}00`]}
@@ -171,6 +201,7 @@ export default function Home() {
             <View style={styles.right}>
               <SummaryRow
                 testID="summary-duplicates"
+                index={0}
                 icon="copy"
                 tone={dup.tone}
                 soft={dup.soft}
@@ -181,6 +212,7 @@ export default function Home() {
               />
               <SummaryRow
                 testID="summary-videos"
+                index={1}
                 icon="videocam"
                 tone={vid.tone}
                 soft={vid.soft}
@@ -191,6 +223,7 @@ export default function Home() {
               />
               <SummaryRow
                 testID="summary-contacts"
+                index={2}
                 icon="people"
                 tone={shot.tone}
                 soft={shot.soft}
@@ -213,14 +246,17 @@ export default function Home() {
           </View>
         </Animated.View>
 
-        <View style={styles.body}>
+        <View style={[styles.body, { paddingHorizontal: sidePad }]}>
           {chrome.showScanOverlay && (
             <Animated.View entering={enter(0)} testID="scan-overlay">
               <Card style={{ alignItems: 'center', gap: 8 }}>
-                <Text style={[styles.scanPct, { color: colors.text }]} maxFontSizeMultiplier={MAX_FONT_SCALE.hero} accessibilityLiveRegion="polite">
-                  {pct}%
-                </Text>
-                <Text style={[styles.cardTitle, { color: colors.text }]} accessibilityLiveRegion="polite">
+                <RadarSweep size={layout.isWide ? 168 : 138} progress={pct / 100}>
+                  <View style={{ flexDirection: 'row', alignItems: 'baseline' }} accessibilityLiveRegion="polite">
+                    <RollingNumber text={String(pct)} style={[styles.scanPct, { color: colors.text }]} lineHeight={46} />
+                    <Text style={[styles.scanUnit, { color: colors.text2 }]}>%</Text>
+                  </View>
+                </RadarSweep>
+                <Text style={[styles.cardTitle, { color: colors.text }]} accessibilityLiveRegion="polite" accessibilityLabel={`${phase}, ${pct} percent`}>
                   {phase}…
                 </Text>
                 <View
@@ -231,7 +267,7 @@ export default function Home() {
                   <LinearGradient colors={colors.ring} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={[styles.barFill, { width: `${Math.max(4, pct)}%` }]} />
                 </View>
                 <Text style={[styles.note, { color: colors.text2 }]}>
-                  {progress?.done.toLocaleString()} of {progress?.total.toLocaleString()} items. Scanning stays free and deletes nothing.
+                  {progress?.done.toLocaleString()} of {progress?.total.toLocaleString()} items. Results appear below as they are found. Scanning stays free and deletes nothing.
                 </Text>
                 <Button variant="ghost" label="Cancel scan" onPress={cancelScan} />
               </Card>
@@ -259,10 +295,12 @@ export default function Home() {
             </Notice>
           )}
 
-          {/* ---------- 2x2 category cards ---------- */}
+          <DailyModule streak={streak} clutter={newClutter} scanned={counts.scanned} onReview={() => openReview('screenshots')} />
+
+          {/* ---------- 2x2 category cards (one row of four on wide windows) ---------- */}
           {chrome.showCategories && (
-            <View style={styles.grid} testID="home-categories">
-              <Animated.View entering={enter(80)} style={styles.gridRow}>
+            <View style={[styles.grid, layout.isExtraWide && { flexDirection: 'row' }]} testID="home-categories">
+              <Animated.View entering={enter(80)} style={[styles.gridRow, layout.isExtraWide && { flex: 1 }]}>
                 <CategoryCard
                   testID="card-photos"
                   icon="images"
@@ -284,7 +322,7 @@ export default function Home() {
                   onPress={() => openReview('videos')}
                 />
               </Animated.View>
-              <Animated.View entering={enter(160)} style={styles.gridRow}>
+              <Animated.View entering={enter(160)} style={[styles.gridRow, layout.isExtraWide && { flex: 1 }]}>
                 <CategoryCard
                   testID="card-contacts"
                   icon="person"
@@ -413,6 +451,7 @@ const styles = StyleSheet.create({
   grid: { gap: 12 },
   gridRow: { flexDirection: 'row', gap: 12 },
   scanPct: { fontFamily: fonts.bold, fontSize: 40, lineHeight: 46, fontVariant: ['tabular-nums'] },
+  scanUnit: { fontFamily: fonts.bold, fontSize: 18, marginLeft: 2 },
   cardTitle: { fontFamily: fonts.bold, fontSize: 17, textAlign: 'center' },
   bar: { height: 10, borderRadius: 5, overflow: 'hidden', alignSelf: 'stretch' },
   barFill: { height: '100%', borderRadius: 5 },

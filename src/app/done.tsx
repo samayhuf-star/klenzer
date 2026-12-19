@@ -1,17 +1,17 @@
-import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
-import * as StoreReview from 'expo-store-review';
 import { useEffect, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { Platform, StyleSheet, View } from 'react-native';
-import Animated, { FadeInUp } from 'react-native-reanimated';
+import Animated, { FadeIn, FadeInUp, ZoomIn } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '../components/AppText';
 import { Button } from '../components/Button';
+import { ContentContainer } from '../components/ContentContainer';
 import { CountUp } from '../components/CountUp';
 import { Screen } from '../components/Screen';
 import { formatBytes } from '../lib/format';
 import { maybeShowInterstitial } from '../lib/ads';
+import { maybeRequestReview } from '../lib/storeReview';
 import { useStore } from '../lib/store';
 import { fonts, MAX_FONT_SCALE, useReduceMotion, useTheme } from '../theme';
 
@@ -26,28 +26,38 @@ export default function Done() {
   const converting = lastFreed?.action === 'convert';
 
   useEffect(() => {
-    void maybeShowInterstitial(isPro, 'done');
+    let alive = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    (async () => {
+      // The interstitial decides first. A rating prompt is only ever considered when NO ad was shown on this
+      // screen (and the policy additionally enforces a post-ad cooldown, a 60-day gap and 3 per year).
+      const adShown = await maybeShowInterstitial(isPro, 'done');
+      if (!alive) return;
+      timer = setTimeout(() => {
+        void maybeRequestReview({ freedBytes: lastFreed?.bytes ?? 0, itemsRemoved: lastFreed?.count ?? 0, adShownThisVisit: adShown }, 'cleanup_win');
+      }, 2600);
+    })();
+    return () => {
+      alive = false;
+      if (timer) clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isPro]);
-
-  useEffect(() => {
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-    const t = setTimeout(async () => {
-      try {
-        if (await StoreReview.hasAction()) await StoreReview.requestReview();
-      } catch {}
-    }, 2600);
-    return () => clearTimeout(t);
-  }, []);
 
   const bytes = lastFreed?.bytes ?? 0;
   const count = lastFreed?.count ?? 0;
   return (
     <Screen>
+      <ContentContainer narrow>
       <View style={[styles.root, { paddingTop: insets.top + 12, paddingBottom: insets.bottom + 16 }]}>
         <View style={styles.center}>
-          <View style={[styles.badge, { backgroundColor: colors.successSoft, shadowColor: colors.glow }]} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+          <Animated.View
+            entering={reduce ? FadeIn : ZoomIn.springify().damping(11).stiffness(140)}
+            style={[styles.badge, { backgroundColor: colors.successSoft, shadowColor: colors.glow }]}
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants">
             <Ionicons name="checkmark" size={72} color={colors.success} />
-          </View>
+          </Animated.View>
           <Animated.View entering={reduce ? undefined : FadeInUp.delay(200)} style={{ alignItems: 'center', gap: 8, marginTop: 8 }}>
             <Text style={[styles.kicker, { color: colors.accent }]} accessibilityRole="header">{converting ? 'Converted' : 'All tidy'}</Text>
             {bytes > 0 ? (
@@ -88,6 +98,7 @@ export default function Done() {
         {IOS && pending && <Button label="Open Recently Deleted" onPress={openPhotos} />}
         <Button variant="light" label="Done" onPress={() => router.replace('/')} />
       </View>
+      </ContentContainer>
     </Screen>
   );
 }

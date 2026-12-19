@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useResponsiveLayout } from '../../hooks/useResponsiveLayout';
 import { DOCK_ITEMS, DockId } from '../../lib/home-dashboard';
 import { fonts, MAX_FONT_SCALE, MIN_TARGET, radius, useElevation, useTheme } from '../../theme';
 import { Text } from '../AppText';
@@ -12,11 +13,12 @@ export function FloatingDock({ active = 'clean', onSelect }: { active?: DockId; 
   const insets = useSafeAreaInsets();
   const { colors } = useTheme();
   const elevation = useElevation('raised');
+  const wide = useResponsiveLayout().isWide;
   return (
     <View
       testID="home-dock"
       accessibilityRole="tablist"
-      style={[styles.dock, { bottom: Math.max(insets.bottom, 12), backgroundColor: colors.dock, borderColor: colors.cardBorder }, elevation]}>
+      style={[styles.dock, { bottom: Math.max(insets.bottom, 12), backgroundColor: colors.dock, borderColor: colors.cardBorder }, wide && { left: '50%', right: undefined, width: 420, marginLeft: -210 }, elevation]}>
       {DOCK_ITEMS.map((item) => {
         const on = item.id === active;
         const icon = (on ? item.icon : `${item.icon}-outline`) as keyof typeof Ionicons.glyphMap;

@@ -2,15 +2,20 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Application from 'expo-application';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
-import * as StoreReview from 'expo-store-review';
+import { useEffect, useState } from 'react';
 import { Alert, Linking, ScrollView, StyleSheet, Switch, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '../components/AppText';
 import { Card } from '../components/Card';
+import { ContentContainer } from '../components/ContentContainer';
 import { PressableScale } from '../components/PressableScale';
 import { Screen } from '../components/Screen';
 import { ScreenHeader } from '../components/ScreenHeader';
+import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
+import { cue } from '../lib/feedback';
 import { formatBytes } from '../lib/format';
+import { loadSoundPref, setSoundEnabled } from '../lib/soundPrefs';
+import { requestReviewFromSettings } from '../lib/storeReview';
 import { GO_UNLIMITED } from '../lib/paywall';
 import { SUPPORT_EMAIL } from '../lib/config';
 import { restore } from '../lib/purchases';
@@ -21,6 +26,15 @@ export default function Settings() {
   const insets = useSafeAreaInsets();
   const { colors, themes, themeId, setTheme } = useTheme();
   const elevation = useElevation('card');
+  const layout = useResponsiveLayout();
+  const [sfx, setSfx] = useState(true);
+  useEffect(() => {
+    void loadSoundPref().then(setSfx);
+  }, []);
+  const toggleSfx = (on: boolean) => {
+    setSfx(on);
+    void setSoundEnabled(on).then(() => on && cue('discovery_ping'));
+  };
   const { access, openSettings, lifetimeFreed, reminders, setReminders, isPro } = useStore();
   const toggle = async (on: boolean) => {
     if ((await setReminders(on)) === 'blocked') {
@@ -47,6 +61,7 @@ export default function Settings() {
   return (
     <Screen>
       <ScreenHeader title="Settings" />
+      <ContentContainer narrow={!layout.isExtraWide}>
       <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: insets.bottom + 40, gap: 16 }}>
         <PressableScale
           testID="go-unlimited"
@@ -101,11 +116,16 @@ export default function Settings() {
             <Text style={[styles.label, { color: colors.text }]}>Cleanup reminders</Text>
             <Switch value={reminders} onValueChange={toggle} trackColor={{ true: colors.accent, false: colors.track }} accessible={false} />
           </View>
+          <View style={styles.row} accessible accessibilityRole="switch" accessibilityLabel="Sound effects" accessibilityState={{ checked: sfx }} accessibilityActions={[{ name: 'activate' }]} onAccessibilityAction={() => toggleSfx(!sfx)}>
+            <Ionicons name="volume-medium-outline" size={22} color={colors.accent} />
+            <Text style={[styles.label, { color: colors.text }]}>Sound effects</Text>
+            <Switch testID="sfx-toggle" value={sfx} onValueChange={toggleSfx} trackColor={{ true: colors.accent, false: colors.track }} accessible={false} />
+          </View>
           <Row icon="refresh-outline" label="Restore Purchases" onPress={doRestore} chevron />
         </Card>
         <Card style={styles.group}>
           <Row icon="shield-checkmark-outline" label="Privacy Policy" onPress={() => router.push('/privacy')} chevron />
-          <Row icon="star-outline" label="Rate Klenzer" onPress={async () => (await StoreReview.hasAction()) && StoreReview.requestReview()} chevron />
+          <Row icon="star-outline" label="Rate Klenzer" onPress={() => void requestReviewFromSettings()} chevron />
           <Row icon="mail-outline" label="Contact support" onPress={() => Linking.openURL(`mailto:${SUPPORT_EMAIL}?subject=Klenzer%20support`)} chevron />
         </Card>
         <Card style={styles.group}>
@@ -113,6 +133,7 @@ export default function Settings() {
         </Card>
         <Text style={[styles.ver, { color: colors.text3 }]}>Klenzer {Application.nativeApplicationVersion} ({Application.nativeBuildVersion})</Text>
       </ScrollView>
+      </ContentContainer>
     </Screen>
   );
 }

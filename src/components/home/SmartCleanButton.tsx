@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import * as Haptics from 'expo-haptics';
+import { safeHaptic } from '../../lib/feedback';
 import { LinearGradient } from 'expo-linear-gradient';
 import { StyleSheet } from 'react-native';
 import { fonts, MAX_FONT_SCALE, radius, useTheme } from '../../theme';
@@ -15,7 +15,7 @@ export function SmartCleanButton({ onPress, label = 'Smart Cleaning', hint, disa
       haptic={false}
       disabled={disabled}
       onPress={() => {
-        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+        safeHaptic('medium');
         onPress();
       }}
       accessibilityLabel={label}

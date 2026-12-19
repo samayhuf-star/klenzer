@@ -65,3 +65,7 @@ export async function resetSessionFullscreenCount(): Promise<void> {
   sessionFullscreen = 0;
   await AsyncStorage.setItem(KEYS.sessionCount, '0').catch(() => {});
 }
+/** When the last interstitial / app-open ad was shown (ms epoch, 0 if never). Used to keep review prompts away from ads. */
+export function lastFullscreenAdAt(): number {
+  return lastFullscreenAt;
+}

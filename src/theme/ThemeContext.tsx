@@ -1,7 +1,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import * as Haptics from 'expo-haptics';
 import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { AccessibilityInfo, Platform, ViewStyle } from 'react-native';
+import { track } from '../lib/analytics';
+import { cue } from '../lib/feedback';
 import { AppTheme, DEFAULT_THEME_ID, nextThemeId, parseThemeId, THEME_ORDER, THEME_STORAGE_KEY, ThemeId, ThemePalette, THEMES } from './palettes';
 
 type ThemeContextValue = {
@@ -39,13 +40,17 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const setTheme = useCallback((id: ThemeId) => {
+    if (id !== themeId) {
+      // Theme switch moment: soft haptic + tick sound, and the funnel event.
+      cue('theme_switch');
+      void track.themeChanged(id);
+    }
     setThemeId(id);
     AsyncStorage.setItem(THEME_STORAGE_KEY, id).catch(() => {});
-  }, []);
+  }, [themeId]);
 
   const cycleTheme = useCallback(() => {
     const next = nextThemeId(themeId);
-    Haptics.selectionAsync().catch(() => {});
     setTheme(next);
     return next;
   }, [themeId, setTheme]);

@@ -94,3 +94,31 @@ export async function syncPush(notificationsOn: boolean): Promise<void> {
     }
   } catch {}
 }
+
+/** Sets OneSignal user tags (no PII) so Day 1 / 3 / 7 and storage-alert journeys can target the right people. */
+export async function setRetentionTags(tags: Record<string, string>): Promise<void> {
+  try {
+    if (!(await pushPref())) return;
+    if (!initOneSignal() || !sdk) return;
+    sdk.User.addTags(tags);
+  } catch {}
+}
+
+/** Logs `notification_opened` for OneSignal pushes. Safe no-op when the SDK is unavailable. */
+export function listenForPushOpens(onOpen: (kind: string) => void): () => void {
+  try {
+    if (!initOneSignal() || !sdk) return () => {};
+    const handler = (event: { notification?: { additionalData?: Record<string, unknown> } }) => {
+      const kind = event?.notification?.additionalData?.kind;
+      onOpen(typeof kind === 'string' ? kind : 'remote');
+    };
+    sdk.Notifications.addEventListener('click', handler as never);
+    return () => {
+      try {
+        sdk?.Notifications.removeEventListener('click', handler as never);
+      } catch {}
+    };
+  } catch {
+    return () => {};
+  }
+}

@@ -17,7 +17,15 @@ import {
 import { DiskInfo, getDiskInfo, getDiskInfoSync } from './disk';
 import { Kind } from './kinds';
 import { initAds, preloadInterstitial } from './ads';
-import { logAnalyticsEvent } from './analytics';
+import { logAnalyticsEvent, track } from './analytics';
+import { cue } from './feedback';
+import { recordNonFatal } from './crashlytics';
+import { loadSummary, saveSummary, ScanSummary, summarize as summarizeNow } from './scanCache';
+import { doneToday, emptyStreak, loadStreak, NewClutter, recordCleanupDay, saveStreak, StreakState, todaysNewClutter, visibleStreak } from './streak';
+import { daysSinceInstall } from './winback';
+import { retentionTags } from './reminderPlan';
+import { setRetentionTags } from './push';
+import { usedRatio } from './storage';
 import { isScreenshotDemo, markScreenshotDemoUi, SCREENSHOT_DEMO_TEMP_BYTES, screenshotDemoDisk, screenshotDemoScanResult } from './screenshot-demo';
 import { initIAP, onEntitlementChange, refreshEntitlements } from './purchases';
 import { rewardedConvertActive } from './rewardedUnlock';
@@ -77,6 +85,10 @@ type Ctx = {
   lifetimeFreed: number;
   lifetimeItems: number;
   lastFreed: LastFreed | null;
+  /** Headline numbers from the previous scan: painted instantly while the fresh scan streams in. */
+  cachedSummary: ScanSummary | null;
+  streak: { current: number; best: number; doneToday: boolean };
+  newClutter: NewClutter;
 };
 
 const KEYS = {
@@ -116,6 +128,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [isPro, setIsPro] = useState(false);
   const [allowance, setAllowance] = useState<Allowance | null>(null);
   const [dayTick, setDayTick] = useState(0);
+  const [cachedSummary, setCachedSummary] = useState<ScanSummary | null>(null);
+  const [streakState, setStreakState] = useState<StreakState>(emptyStreak);
+  const streakRef = useRef<StreakState>(emptyStreak());
   const signal = useRef({ cancelled: false });
   const allowanceRef = useRef<Allowance | null>(null);
   const isProRef = useRef(false);
@@ -157,6 +172,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           setReady(true);
           return;
         }
+      } catch {}
+      try {
+        const [sum, st] = await Promise.all([loadSummary(), loadStreak()]);
+        setCachedSummary(sum);
+        streakRef.current = st;
+        setStreakState(st);
       } catch {}
       try {
         setRemindersState((await remindersPref()) && (await permissionState()) === 'granted');
@@ -299,12 +320,38 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     if (pending && disk.free - pending.baselineFree >= pending.bytes * 0.5) settlePending();
   }, [disk.free, pending, settlePending]);
 
+  const newClutter = useMemo(() => {
+    void dayTick;
+    return todaysNewClutter(result, new Date());
+  }, [result, dayTick]);
+  const usedPct = disk.total ? Math.round(usedRatio(disk.used, disk.total) * 100) : 0;
+  const streakShown = useMemo(() => {
+    void dayTick;
+    const now = new Date();
+    return { current: visibleStreak(streakState, now), best: streakState.best, doneToday: doneToday(streakState, now) };
+  }, [streakState, dayTick]);
+
+  const streakCount = streakShown.current;
+  const reminderCtx = useMemo(
+    () => ({ pendingBytes: pending?.bytes, usedRatio: usedPct / 100, newClutterCount: newClutter.total, streak: streakCount }),
+    [pending?.bytes, usedPct, newClutter.total, streakCount],
+  );
+
   useEffect(() => {
     if (!ready) return;
-    scheduleReminders({ pendingBytes: pending?.bytes });
-    const sub = AppState.addEventListener('change', (st) => st === 'active' && scheduleReminders({ pendingBytes: pending?.bytes }));
+    void scheduleReminders(reminderCtx);
+    void setRetentionTags(
+      retentionTags({
+        streak: reminderCtx.streak,
+        usedRatio: reminderCtx.usedRatio,
+        pendingBytes: reminderCtx.pendingBytes ?? 0,
+        isPro,
+        daysSinceInstall: daysSinceInstall(),
+      }),
+    );
+    const sub = AppState.addEventListener('change', (st) => st === 'active' && void scheduleReminders(reminderCtx));
     return () => sub.remove();
-  }, [ready, pending?.bytes]);
+  }, [ready, reminderCtx, isPro]);
 
   const setReminders = useCallback(async (on: boolean) => {
     if (!on) {
@@ -312,10 +359,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setRemindersState(false);
       return 'off' as const;
     }
-    const ok = await enableReminders(pending?.bytes);
+    const ok = await enableReminders(reminderCtx);
     setRemindersState(ok);
     return ok ? ('on' as const) : ('blocked' as const);
-  }, [pending?.bytes]);
+  }, [reminderCtx]);
 
   const dismissPending = useCallback(() => {
     settlePending();
@@ -355,17 +402,43 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     signal.current = local;
     const started = dispatchScan({ type: 'start' });
     const generation = started.generation;
+    const t0 = Date.now();
+    cue('scan_start');
+    void track.scanStarted(result ? 'auto' : 'manual');
+    let pings = 0;
     try {
-      const r = await scanLibrary((next) => {
-        if (local.cancelled) return;
-        dispatchScan({ type: 'progress', generation, progress: next });
-      }, local);
-      if (shouldKeepScanResult(scanUiRef.current, generation, local.cancelled)) setResult(r);
+      const r = await scanLibrary(
+        (next) => {
+          if (local.cancelled) return;
+          dispatchScan({ type: 'progress', generation, progress: next });
+        },
+        local,
+        (partial) => {
+          // Stream stage results straight onto Home; a cancelled or superseded scan never paints.
+          if (!shouldKeepScanResult(scanUiRef.current, generation, local.cancelled)) return;
+          setResult(partial);
+          if (pings++ < 3) cue('discovery_ping');
+        },
+      );
+      if (shouldKeepScanResult(scanUiRef.current, generation, local.cancelled)) {
+        setResult(r);
+        setCachedSummary(summarizeNow(r));
+        void saveSummary(r);
+        void track.scanCompleted({
+          durationMs: Date.now() - t0,
+          photos: r.photoCount,
+          videos: r.videoCount,
+          duplicateGroups: r.duplicates.length,
+          cacheHits: r.stats?.cacheHits,
+        });
+      }
+    } catch (e) {
+      recordNonFatal(e, 'scan');
     } finally {
       dispatchScan({ type: 'finish', generation, cancelled: local.cancelled });
       refreshDisk();
     }
-  }, [access, requestAccess, refreshDisk, dispatchScan]);
+  }, [access, requestAccess, refreshDisk, dispatchScan, result]);
 
   const cancelScan = useCallback(() => {
     // Drop the dashboard back to idle before the native page call returns.
@@ -375,6 +448,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const patch = (fn: (rows: CleanRow[]) => CleanRow[], extra: Partial<Cleaning> = {}) =>
     setCleaning((c) => (c ? { ...c, ...extra, rows: fn(c.rows) } : c));
+
+  /** A cleanup win: funnel analytics + daily streak (one increment per local day). */
+  const recordWin = useCallback((items: number, bytes: number, mode: 'delete' | 'convert') => {
+    void track.cleanupCompleted({ items, bytes, mode });
+    if (bytes > 0) void track.gbFreed(bytes);
+    const { state, incremented } = recordCleanupDay(streakRef.current, new Date());
+    if (!incremented) return;
+    streakRef.current = state;
+    setStreakState(state);
+    void saveStreak(state);
+    void track.streakDay(state.current, state.best);
+  }, []);
 
   const clean = useCallback(async (plan: CleanPlan): Promise<number> => {
     const rows: CleanRow[] = plan.map(({ kind, items }) => ({
@@ -414,6 +499,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           refreshDisk();
           return ti >= 0 ? 1 : 0;
         }
+        cue('delete');
         const gone = new Set(all.map((i) => i.id));
         const mediaBytes = all.reduce((n, i) => n + i.size, 0);
         freed += mediaBytes;
@@ -449,6 +535,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setLastFreed({ bytes: freed, count, action: 'delete' });
       addFreed(freedNow);
       addItems(count);
+      recordWin(count, freed, 'delete');
       patch((r) => r, { phase: 'finished', freed });
       refreshDisk();
       pollDisk();
@@ -458,7 +545,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       refreshDisk();
       return 0;
     }
-  }, [pending, refreshDisk, pollDisk, addFreed, addItems]);
+  }, [pending, refreshDisk, pollDisk, addFreed, addItems, recordWin]);
 
   const convertLive = useCallback(async (items: Item[], videoBytes = 0) => {
     const { convertToStills } = await import('live-photo-convert');
@@ -500,6 +587,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           },
       );
       setLastFreed({ bytes: saved, count: doneIds.size, action: 'convert' });
+      recordWin(doneIds.size, saved, 'convert');
       setCleaning({
         rows: [{ kind: 'live', count: doneIds.size, bytes: saved, done: doneIds.size, status: 'done' }],
         phase: 'finished',
@@ -516,7 +604,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         mode: 'convert',
       });
     }
-  }, [refreshDisk, pollDisk]);
+  }, [refreshDisk, pollDisk, recordWin]);
 
   const spendFree = useCallback((items: number) => {
     if (items <= 0 || isProRef.current) return;
@@ -544,6 +632,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const d = decideGate({ isPro: isProRef.current, feature: 'delete', count: total, remaining });
       if (!d.needsPaywall) return run(plan, d.countsAgainstAllowance);
       const upgrade = (placement: 'daily-limit' | 'pro') => {
+        void track.quotaHit(placement, d.blocked);
         afterUnlock.current = plan;
         afterUnlockConvert.current = null;
         router.push({ pathname: '/paywall', params: { placement } });
@@ -630,8 +719,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       openSettings: () => Linking.openSettings(), manageLimited,
       disk, refreshDisk, scanning, progress, result, scan, cancelScan, cleaning, startClean, startConvert, completeUnlock, isPro, freeLeft,
       tempSize, pending, dismissPending, openPhotos, reminders, setReminders, lifetimeFreed, lifetimeItems, lastFreed,
+      cachedSummary, streak: streakShown, newClutter,
     }),
-    [ready, onboarded, finishOnboarding, paywallPending, clearPaywallPending, access, canAskAgain, requestAccess, manageLimited, disk, refreshDisk, scanning, progress, result, scan, cancelScan, cleaning, startClean, startConvert, completeUnlock, isPro, freeLeft, tempSize, pending, dismissPending, openPhotos, reminders, setReminders, lifetimeFreed, lifetimeItems, lastFreed],
+    [ready, onboarded, finishOnboarding, paywallPending, clearPaywallPending, access, canAskAgain, requestAccess, manageLimited, disk, refreshDisk, scanning, progress, result, scan, cancelScan, cleaning, startClean, startConvert, completeUnlock, isPro, freeLeft, tempSize, pending, dismissPending, openPhotos, reminders, setReminders, lifetimeFreed, lifetimeItems, lastFreed, cachedSummary, streakShown, newClutter],
   );
   return <StoreCtx.Provider value={value}>{children}</StoreCtx.Provider>;
 }

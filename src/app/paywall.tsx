@@ -1,5 +1,4 @@
 import { Ionicons } from '@expo/vector-icons';
-import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, useLocalSearchParams } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
@@ -8,6 +7,10 @@ import { Alert, BackHandler, Platform, ScrollView, StyleSheet, useWindowDimensio
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '../components/AppText';
 import { Button } from '../components/Button';
+import { ContentContainer } from '../components/ContentContainer';
+import { useEscapeKey, useResponsiveLayout } from '../hooks/useResponsiveLayout';
+import { safeHaptic } from '../lib/feedback';
+import { getInactiveDaysAtLaunch, loadWinbackOffer, WINBACK_DEFAULTS, winbackEligible } from '../lib/winback';
 import { Pill } from '../components/Pill';
 import { PressableScale } from '../components/PressableScale';
 import { Screen } from '../components/Screen';
@@ -15,7 +18,7 @@ import { ThemeToggle } from '../components/ThemeToggle';
 import { PRIVACY_URL, TERMS_URL } from '../lib/config';
 import { formatBytes } from '../lib/format';
 import { CONTINUE_CTA, displayPrice, MAYBE_LATER, paywallCanDismiss, paywallCopy, planTitle, plansForPaywall, purchaseCta, trialBadge, trialHint } from '../lib/paywall';
-import { logAnalyticsEvent } from '../lib/analytics';
+import { logAnalyticsEvent, track } from '../lib/analytics';
 import { markPaywallOrPurchasePrompt } from '../lib/ads';
 import { buy, getPlansSnapshotSync, loadPlans, prefetchPlansAtLaunch, restore, subscribePlans } from '../lib/purchases';
 import { reclaimableBytes } from '../lib/reclaim';
@@ -32,7 +35,10 @@ export default function Paywall() {
   const elevation = useElevation('card');
   const { placement: raw } = useLocalSearchParams<{ placement?: string }>();
   const placement = raw || 'onboarding';
-  const { result, completeUnlock, clearPaywallPending } = useStore();
+  const { result, completeUnlock, clearPaywallPending, isPro } = useStore();
+  const layout = useResponsiveLayout();
+  const [winback, setWinback] = useState(WINBACK_DEFAULTS);
+  const showWinback = winbackEligible(winback, getInactiveDaysAtLaunch(), isPro);
   const reclaim = reclaimableBytes(result);
   const reclaimLabel = reclaim > 0 ? formatBytes(reclaim) : null;
   const copy = paywallCopy(placement, reclaimLabel);
@@ -42,6 +48,14 @@ export default function Paywall() {
   const [sel, setSel] = useState('com.krosz.klenzer.yearly');
   const [busy, setBusy] = useState(false);
   const compact = height < 740;
+
+  useEffect(() => {
+    let alive = true;
+    void loadWinbackOffer().then((o) => alive && setWinback(o));
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   useEffect(() => {
     prefetchPlansAtLaunch();
@@ -79,10 +93,14 @@ export default function Paywall() {
 
   const leave = () => {
     if (!canDismiss) return;
+    void track.paywallDismissed(placement, Date.now() - (mountAt.current || Date.now()));
     clearPaywallPending();
     if (!router.canGoBack()) router.replace('/');
     else router.back();
   };
+
+  // Hardware-keyboard Escape (iPad / Mac / web) and Android back dismiss the paywall like the close button.
+  useEscapeKey(canDismiss ? leave : null);
 
   const purchase = async () => {
     if (!chosen || busy) return;
@@ -97,8 +115,9 @@ export default function Paywall() {
     const r = await buy(plan);
     setBusy(false);
     if (r === 'purchased') {
-      void logAnalyticsEvent('purchase_completed', { product_id: chosen.id, placement });
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      void track.purchaseCompleted(chosen.id, placement);
+      if (chosen.trialDays && chosen.trialDays > 0) void track.trialStarted(chosen.id, placement, chosen.trialDays);
+      safeHaptic('success');
       clearPaywallPending();
       completeUnlock();
     } else if (r === 'pending') {
@@ -114,7 +133,7 @@ export default function Paywall() {
     const r = await restore();
     setBusy(false);
     if (r === 'restored') {
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      safeHaptic('success');
       clearPaywallPending();
       completeUnlock();
     } else if (r === 'none') {
@@ -126,6 +145,7 @@ export default function Paywall() {
 
   return (
     <Screen>
+      <ContentContainer narrow>
       <ScrollView
         contentContainerStyle={{ paddingTop: insets.top + 8, paddingHorizontal: 20, paddingBottom: 16 }}
         showsVerticalScrollIndicator={false}>
@@ -145,6 +165,12 @@ export default function Paywall() {
             <Ionicons name="sparkles" size={compact ? 32 : 42} color="#FFFFFF" />
           </LinearGradient>
         </View>
+        {showWinback && (
+          <View style={{ alignItems: 'center', marginTop: 10, gap: 6 }} testID="winback-offer">
+            <Text style={[styles.kicker, { color: colors.accent }]} accessibilityRole="header">{winback.headline}</Text>
+            {winback.badge ? <Pill text={winback.badge} tone="success" /> : null}
+          </View>
+        )}
         <Text style={[styles.title, { color: colors.text }, compact && { fontSize: 27, marginTop: 8 }]} accessibilityRole="header" maxFontSizeMultiplier={MAX_FONT_SCALE.title}>{copy.title}</Text>
         <Text style={[styles.body, { color: colors.text2 }]}>{copy.body}</Text>
 
@@ -196,6 +222,7 @@ export default function Paywall() {
           </PressableScale>
         </View>
       </View>
+      </ContentContainer>
     </Screen>
   );
 }

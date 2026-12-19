@@ -1,4 +1,4 @@
-export type ScanProgress = { phase: 'reading' | 'measuring'; done: number; total: number };
+export type ScanProgress = { phase: 'reading' | 'measuring' | 'comparing'; done: number; total: number };
 
 /** What Home is allowed to show while a scan is running or after it is cancelled. */
 export type ScanUi = {
