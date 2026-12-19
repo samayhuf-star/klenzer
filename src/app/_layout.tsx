@@ -62,6 +62,7 @@ function Shell() {
             <Stack.Screen name="vault" />
             <Stack.Screen name="privacy" />
             <Stack.Screen name="paywall" options={{ animation: 'fade', gestureEnabled: false }} />
+            <Stack.Screen name="smart-clean" />
           </Stack.Protected>
         </Stack>
       )}

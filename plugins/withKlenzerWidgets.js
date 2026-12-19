@@ -61,7 +61,6 @@ const entitlements = () => `<?xml version="1.0" encoding="UTF-8"?>
 function withAppSettings(config) {
   config = withInfoPlist(config, (c) => {
     c.modResults.NSSupportsLiveActivities = true;
-    if (c.ios && c.ios.supportsTablet) c.modResults.UIDeviceFamily = [1, 2];
     return c;
   });
   return withEntitlementsPlist(config, (c) => {
@@ -123,7 +122,9 @@ function withTarget(config) {
     for (const [key, phase] of Object.entries(resPhases)) {
       if (key.endsWith('_comment') || !phase.files) continue;
       phase.files = phase.files.filter((f) => {
-        const hit = /Info\.plist|\.entitlements/.test(f.comment || '');
+        const comment = f.comment || '';
+        // Only strip this extension's own Info.plist / .entitlements — NEVER GoogleService-Info.plist!
+        const hit = comment === 'Info.plist in Resources' || comment === `${TARGET}.entitlements in Resources`;
         if (hit) {
           delete buildFiles[f.value];
           delete buildFiles[`${f.value}_comment`];

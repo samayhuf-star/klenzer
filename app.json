@@ -237,15 +237,6 @@
                   }
                 },
                 {
-                  "targetName": "KlenzerWidgets",
-                  "bundleIdentifier": "com.krosz.klenzer.KlenzerWidgets",
-                  "entitlements": {
-                    "com.apple.security.application-groups": [
-                      "group.com.krosz.klenzer.shared"
-                    ]
-                  }
-                },
-                {
                   "targetName": "OneSignalNotificationServiceExtension",
                   "bundleIdentifier": "com.krosz.klenzer.OneSignalNotificationServiceExtension",
                   "entitlements": {
