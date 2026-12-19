@@ -27,6 +27,9 @@
       },
       "env": {
         "EXPO_PUBLIC_ONESIGNAL_APP_ID": "6849a926-8ea6-4413-8531-b6fab30ce812"
+      },
+      "ios": {
+        "credentialsSource": "local"
       }
     },
     "simulator": {
@@ -44,6 +47,13 @@
     }
   },
   "submit": {
-    "production": {}
+    "production": {
+      "ios": {
+        "ascAppId": "6820685404",
+        "ascApiKeyPath": "/home/box/secure/AuthKey_J3D4J5AY2Z.p8",
+        "ascApiKeyIssuerId": "c0c1fcaf-fffc-4623-ab2f-5e2c41779bf5",
+        "ascApiKeyId": "J3D4J5AY2Z"
+      }
+    }
   }
 }

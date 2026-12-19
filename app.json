@@ -89,7 +89,12 @@
         "android.permission.READ_MEDIA_VISUAL_USER_SELECTED",
         "android.permission.READ_MEDIA_IMAGES",
         "android.permission.READ_MEDIA_VIDEO",
-        "android.permission.POST_NOTIFICATIONS"
+        "android.permission.POST_NOTIFICATIONS",
+        "com.google.android.gms.permission.AD_ID",
+        "android.permission.RECORD_AUDIO",
+        "android.permission.MODIFY_AUDIO_SETTINGS",
+        "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"
       ],
       "googleServicesFile": "./config/firebase/google-services.json"
     },
@@ -218,7 +223,6 @@
     "extra": {
       "router": {},
       "eas": {
-        "projectId": "22949911-dfdc-4169-98da-745016bf6492",
         "build": {
           "experimental": {
             "ios": {
@@ -231,16 +235,35 @@
                       "group.com.krosz.klenzer.shared"
                     ]
                   }
+                },
+                {
+                  "targetName": "KlenzerWidgets",
+                  "bundleIdentifier": "com.krosz.klenzer.KlenzerWidgets",
+                  "entitlements": {
+                    "com.apple.security.application-groups": [
+                      "group.com.krosz.klenzer.shared"
+                    ]
+                  }
+                },
+                {
+                  "targetName": "OneSignalNotificationServiceExtension",
+                  "bundleIdentifier": "com.krosz.klenzer.OneSignalNotificationServiceExtension",
+                  "entitlements": {
+                    "com.apple.security.application-groups": [
+                      "group.com.krosz.klenzer.onesignal"
+                    ]
+                  }
                 }
               ]
             }
           }
-        }
+        },
+        "projectId": "fad16614-5d5b-408e-b64d-cd4ee44fbdcd"
       },
       "privacyPolicyUrl": "https://klenzer.online/klenzer-app/privacy/",
       "oneSignalAppId": "6849a926-8ea6-4413-8531-b6fab30ce812"
     },
-    "owner": "kroszsupports-team",
+    "owner": "samayvashi",
     "description": "Klenzer is a private, on-device photo clutter cleaner. It finds duplicate photos, screenshots and large videos, and deletes only what you choose."
   }
 }
