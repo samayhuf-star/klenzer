@@ -63,7 +63,9 @@ export function sanitizeParams(params?: Record<string, string | number | boolean
   const out: EventParams = {};
   for (const [k, v] of Object.entries(params)) {
     if (v === null || v === undefined) continue;
-    const key = k.slice(0, 40);
+    // GA4 reserves "items" for an NSArray of item dicts; @react-native-firebase/analytics@27 iOS
+    // force-casts params["items"] as! NSArray and aborts with SIGABRT if a scalar is passed.
+    const key = k === 'items' ? 'item_count' : k.slice(0, 40);
     out[key] = typeof v === 'boolean' ? (v ? 1 : 0) : typeof v === 'string' ? v.slice(0, 100) : Number.isFinite(v) ? v : 0;
   }
   return out;
@@ -90,7 +92,7 @@ export const track = {
   scanCompleted: (p: { durationMs: number; photos: number; videos: number; duplicateGroups: number; cacheHits?: number }) =>
     logAnalyticsEvent('scan_completed', { duration_ms: Math.round(p.durationMs), photos: p.photos, videos: p.videos, duplicate_groups: p.duplicateGroups, cache_hits: p.cacheHits ?? 0 }),
   cleanupCompleted: (p: { items: number; bytes: number; mode: 'delete' | 'convert' }) =>
-    logAnalyticsEvent('cleanup_completed', { items: p.items, bytes: p.bytes, mode: p.mode }),
+    logAnalyticsEvent('cleanup_completed', { item_count: p.items, bytes: p.bytes, mode: p.mode }),
   gbFreed: (bytes: number) => logAnalyticsEvent('gb_freed', { value: Math.round((bytes / 1e9) * 1000) / 1000, bytes }),
   quotaHit: (placement: string, blocked: number) => logAnalyticsEvent('quota_hit', { placement, blocked }),
   paywallShown: (placement: string, loadMs?: number) => logAnalyticsEvent('paywall_shown', { placement, load_ms: loadMs ?? 0 }),

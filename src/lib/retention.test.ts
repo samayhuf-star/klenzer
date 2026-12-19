@@ -19,6 +19,11 @@ describe('analytics funnel', () => {
   it('sanitizes params to Firebase-safe values', () => {
     expect(sanitizeParams({ a: 1, b: 'x', c: true, d: undefined, e: null, f: NaN })).toEqual({ a: 1, b: 'x', c: 1, f: 0 });
   });
+  it('never passes scalar "items" to Firebase Analytics (avoids RNFBAnalytics iOS NSArray force-cast crash)', () => {
+    const out = sanitizeParams({ items: 12, bytes: 4096, mode: 'delete' });
+    expect(out).toEqual({ item_count: 12, bytes: 4096, mode: 'delete' });
+    expect(out).not.toHaveProperty('items');
+  });
 });
 
 describe('daily streak', () => {
