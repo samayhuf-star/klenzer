@@ -20,7 +20,6 @@ import { formatBytes } from '../lib/format';
 import { CONTINUE_CTA, displayPrice, MAYBE_LATER, paywallCanDismiss, paywallCopy, planTitle, plansForPaywall, purchaseCta, trialBadge, trialHint } from '../lib/paywall';
 import { logAnalyticsEvent, track } from '../lib/analytics';
 import { markPaywallOrPurchasePrompt } from '../lib/ads';
-import { purchaseUiEnabled } from '../lib/platformAccess';
 import { buy, getPlansSnapshotSync, loadPlans, prefetchPlansAtLaunch, restore, subscribePlans } from '../lib/purchases';
 import { reclaimableBytes } from '../lib/reclaim';
 import { useStore } from '../lib/store';
@@ -37,14 +36,6 @@ export default function Paywall() {
   const { placement: raw } = useLocalSearchParams<{ placement?: string }>();
   const placement = raw || 'onboarding';
   const { result, completeUnlock, clearPaywallPending, isPro } = useStore();
-  const purchaseUiOff = !purchaseUiEnabled(Platform.OS);
-  useEffect(() => {
-    // Android is free with ads: the paywall is never shown; leave straight away.
-    if (!purchaseUiOff) return;
-    clearPaywallPending();
-    router.replace('/');
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [purchaseUiOff]);
   const layout = useResponsiveLayout();
   const [winback, setWinback] = useState(WINBACK_DEFAULTS);
   const showWinback = winbackEligible(winback, getInactiveDaysAtLaunch(), isPro);
@@ -152,7 +143,6 @@ export default function Paywall() {
     }
   };
 
-  if (purchaseUiOff) return null;
   return (
     <Screen>
       <ContentContainer narrow>

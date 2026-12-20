@@ -27,6 +27,7 @@ import {
   type PlansLoad,
 } from './paywallPlans';
 import { defaultPlanKind, PRODUCT_CATALOG, productIds, type PlanKind } from './products';
+import { pickAndroidSubscriptionOfferToken } from './androidOffers';
 
 /**
  * Native StoreKit 2 (iOS) and Google Play Billing (Android) via expo-iap.
@@ -242,13 +243,23 @@ export async function buy(plan: Plan, _replaceProductId?: string | null): Promis
   try {
     const sku = resolved.id;
     const type = resolved.type === 'subs' ? 'subs' : 'in-app';
-    await requestPurchase({
-      request: {
-        apple: { sku },
-        google: { skus: [sku] },
-      },
-      type,
-    });
+    // Android subscriptions need the Play offer token (Billing Library v5+).
+    const offerToken =
+      Platform.OS === 'android' && type === 'subs' ? pickAndroidSubscriptionOfferToken(resolved.product as never) : null;
+    if (type === 'subs') {
+      await requestPurchase({
+        request: {
+          apple: { sku },
+          google: offerToken ? { skus: [sku], subscriptionOffers: [{ sku, offerToken }] } : { skus: [sku] },
+        },
+        type: 'subs',
+      });
+    } else {
+      await requestPurchase({
+        request: { apple: { sku }, google: { skus: [sku] } },
+        type: 'in-app',
+      });
+    }
     await refreshEntitlements();
     return 'purchased';
   } catch (e) {

@@ -2,15 +2,16 @@
  * Platform access model.
  *
  * iOS: unchanged. Pro features follow the store entitlement (`isPro`), and ads are hidden for Pro.
- * Android: AI Klenzer is free with ads. Every Pro feature is unlocked, ads always stay on, and the
- * paywall / upgrade / restore-purchases UI is not shown.
+ * Android: free with ads, with an optional Pro upgrade. Every feature is unlocked for everyone, so
+ * nothing is blocked by a paywall. Ads show for free users; buying Pro (any plan) stops all ads.
+ * The optional paywall after onboarding, the Settings upgrade card and Restore Purchases stay.
  *
  * `hasProFeatures` drives feature gates and free-limit UI.
  * `adsSuppressed` is what the ad components receive as their "subscriber" flag.
  */
 export type OS = string;
 
-/** True when this platform unlocks every Pro feature for free (Android). */
+/** True when this platform unlocks every feature for free (Android). */
 export function isFreeWithAdsPlatform(os: OS): boolean {
   return os === 'android';
 }
@@ -22,10 +23,11 @@ export function hasProFeatures(isPro: boolean, os: OS): boolean {
 
 /** Whether ads must be suppressed (treated like a paying subscriber by the ad layer). */
 export function adsSuppressed(isPro: boolean, os: OS): boolean {
-  return isFreeWithAdsPlatform(os) ? false : isPro;
+  // Android: ads show until the user buys Pro, then stop.
+  return isPro;
 }
 
-/** Whether purchase UI (paywall, upgrade card, restore purchases) may be shown. */
-export function purchaseUiEnabled(os: OS): boolean {
-  return !isFreeWithAdsPlatform(os);
+/** Whether purchase UI (optional paywall, upgrade card, restore purchases) may be shown. */
+export function purchaseUiEnabled(_os: OS): boolean {
+  return true;
 }
