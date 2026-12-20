@@ -74,7 +74,8 @@ export default function Home() {
   const denied = access === 'denied';
   const liveStats = scanning && progress ? progress.live : null;
   const pct = progress ? progress.overallPct : 0;
-  const phase = progress?.phase === 'comparing' ? 'Comparing look-alikes' : progress?.phase === 'measuring' ? 'Measuring file sizes' : 'Reading your library';
+  const phase = progress?.phase === 'comparing' ? 'Verifying duplicates' : progress?.phase === 'measuring' ? 'Measuring file sizes' : progress?.phase === 'grouping' ? 'Analyzing categories' : 'Reading your library';
+  const videoBytes = result ? sum(result.largeVideos) : (cachedSummary?.largeVideoBytes ?? 0);
   // At large Dynamic Type sizes the ring and rows no longer fit side by side, so they stack.
   const isStacked = fontScale > 1.3 || width < 340;
   const ringSize = isStacked ? Math.min(200, width - 120) : layout.isWide ? 200 : Math.min(156, (width - 36) * 0.44);
@@ -163,8 +164,8 @@ export default function Home() {
         contentContainerStyle={{ paddingBottom: insets.bottom + 120 }}
         showsVerticalScrollIndicator={false}>
         {/* ---------- Split hero ---------- */}
-        <Animated.View
-          entering={enter(0)}
+        <View style={styles.heroWrap}>
+        <View
           testID="home-storage"
           style={[styles.hero, { backgroundColor: colors.hero, borderColor: colors.heroBorder, paddingTop: insets.top + 8, paddingHorizontal: sidePad }, heroElevation]}>
           <LinearGradient
@@ -253,20 +254,21 @@ export default function Home() {
             </View>
           </View>
 
-          {/* Overlapping primary action */}
-          <View style={styles.pillSlot} pointerEvents="box-none">
-            <SmartCleanButton
-              onPress={smartClean}
-              disabled={scanning}
-              label={scanning ? 'Scanning…' : 'Smart Cleaning'}
-              hint={result ? 'Cleans duplicates after you confirm' : 'Scans your library first'}
-            />
-          </View>
-        </Animated.View>
+        </View>
+        {/* Primary action anchored cleanly in normal flow below the hero (never overlaps scrolled content) */}
+        <View style={styles.pillSlot} pointerEvents="box-none">
+          <SmartCleanButton
+            onPress={smartClean}
+            disabled={scanning}
+            label={scanning ? 'Scanning…' : 'Smart Cleaning'}
+            hint={result ? 'Cleans duplicates after you confirm' : 'Scans your library first'}
+          />
+        </View>
+        </View>
 
         <View style={[styles.body, { paddingHorizontal: sidePad }]}>
           {chrome.showScanOverlay && (
-            <Animated.View entering={enter(0)} testID="scan-overlay">
+            <View testID="scan-overlay">
               <Card style={{ alignItems: 'center', gap: 8 }}>
                 <RadarSweep size={layout.isWide ? 168 : 138} progress={pct / 100}>
                   <View style={{ flexDirection: 'row', alignItems: 'baseline' }} accessibilityLiveRegion="polite">
@@ -309,7 +311,7 @@ export default function Home() {
                 )}
                 <Button variant="ghost" label="Cancel scan" onPress={cancelScan} />
               </Card>
-            </Animated.View>
+            </View>
           )}
 
           {denied && (
@@ -356,7 +358,7 @@ export default function Home() {
                   tone={vid.tone}
                   soft={vid.soft}
                   title="Video Cleanup"
-                  subtitle={videoSubtitle(counts, sum(result?.largeVideos ?? []), liveStats)}
+                  subtitle={videoSubtitle(counts, videoBytes, liveStats)}
                   badge={liveStats ? `${liveStats.videosPct}%` : undefined}
                   hint="Review large videos, biggest first"
                   onPress={() => openReview('videos')}
@@ -473,7 +475,8 @@ function Notice({ icon, tone, title, body, children }: { icon: string; tone: 'wa
 }
 
 const styles = StyleSheet.create({
-  hero: { borderBottomLeftRadius: 46, borderBottomRightRadius: 46, borderWidth: 1, borderTopWidth: 0, paddingHorizontal: 18, paddingBottom: 46, overflow: 'visible' },
+  heroWrap: { position: 'relative', zIndex: 2 },
+  hero: { borderBottomLeftRadius: 46, borderBottomRightRadius: 46, borderWidth: 1, borderTopWidth: 0, paddingHorizontal: 18, paddingBottom: 46, overflow: 'hidden' },
   heroWash: { borderBottomLeftRadius: 46, borderBottomRightRadius: 46 },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6, marginBottom: 14 },
   headerSide: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6 },
@@ -487,8 +490,8 @@ const styles = StyleSheet.create({
   used: { fontFamily: fonts.bold, fontSize: 14, marginTop: 8, fontVariant: ['tabular-nums'] },
   reclaimRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   reclaim: { fontFamily: fonts.semi, fontSize: 12.5, fontVariant: ['tabular-nums'] },
-  pillSlot: { position: 'absolute', left: 0, right: 0, bottom: -27, alignItems: 'center' },
-  body: { paddingHorizontal: 18, paddingTop: 50, gap: 14 },
+  pillSlot: { marginTop: -27, alignItems: 'center', zIndex: 3 },
+  body: { position: 'relative', zIndex: 1, paddingHorizontal: 18, paddingTop: 18, gap: 14 },
   grid: { gap: 12 },
   gridRow: { flexDirection: 'row', gap: 12 },
   scanPct: { fontFamily: fonts.bold, fontSize: 40, lineHeight: 46, fontVariant: ['tabular-nums'] },

@@ -1,4 +1,4 @@
-export type ScanPhase = 'reading' | 'measuring' | 'comparing';
+export type ScanPhase = 'reading' | 'grouping' | 'measuring' | 'comparing';
 export type ScanStatus = 'idle' | 'scanning' | 'complete' | 'error';
 
 export type CategoryLiveStats = {
@@ -68,18 +68,20 @@ const clamp01 = (v: number) => (Number.isFinite(v) ? Math.max(0, Math.min(1, v))
 const clampPct = (v: number) => Math.max(0, Math.min(100, Math.round(Number.isFinite(v) ? v : 0)));
 
 /**
- * Monotonic overall percentage across phases:
- * - reading: 0..40%
- * - measuring: 40..75%
- * - comparing: 75..100%
+ * Strictly monotonic overall percentage across all 4 scan phases:
+ * - reading (indexing assets): 0..40%
+ * - grouping (analyzing categories & duplicate clusters): 40..55%
+ * - measuring (measuring file sizes): 55..90%
+ * - comparing (verifying duplicates & finalizing): 90..100%
  * Never decreases within a scan run, even if iOS totalCount differs from paged count.
  */
 export function computeOverallPct(phase: ScanPhase, done: number, total: number, prevPct = 0): number {
   const ratio = total > 0 ? clamp01(done / total) : phase === 'reading' ? 0 : 1;
   let raw = 0;
   if (phase === 'reading') raw = ratio * 40;
-  else if (phase === 'measuring') raw = 40 + ratio * 35;
-  else raw = 75 + ratio * 25;
+  else if (phase === 'grouping') raw = 40 + ratio * 15;
+  else if (phase === 'measuring') raw = 55 + ratio * 35;
+  else raw = 90 + ratio * 10;
   return Math.max(clampPct(prevPct), clampPct(raw));
 }
 
@@ -183,4 +185,20 @@ export function shouldContinueLibraryPage(
 /** True only for the scan the person is still waiting on. */
 export function shouldKeepScanResult(ui: ScanUi, generation: number, cancelled: boolean): boolean {
   return !cancelled && ui.generation === generation && ui.scanning;
+}
+
+let activeScanLocked = false;
+
+export function isScanLocked(): boolean {
+  return activeScanLocked;
+}
+
+export function tryAcquireScanLock(): boolean {
+  if (activeScanLocked) return false;
+  activeScanLocked = true;
+  return true;
+}
+
+export function releaseScanLock(): void {
+  activeScanLocked = false;
 }

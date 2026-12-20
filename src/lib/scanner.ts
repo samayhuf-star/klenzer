@@ -1,5 +1,6 @@
-import * as MediaLibrary from 'expo-media-library/legacy';
+import * as FileSystem from 'expo-file-system/legacy';
 import { File } from 'expo-file-system';
+import * as MediaLibrary from 'expo-media-library/legacy';
 import { findDuplicates, timeClusters } from './dupPipeline';
 import { HashCache } from './hashCache';
 import {
@@ -9,8 +10,10 @@ import {
   ScanProgress,
   shouldContinueLibraryPage,
 } from './scan-session';
-import { makeThumbnailHasher } from './thumbnailHasher';
 import { isScreenshotDemo, screenshotDemoScanResult } from './screenshot-demo';
+import { makeThumbnailHasher } from './thumbnailHasher';
+import { estimateVideoBytes, LARGE_VIDEO_BYTES } from './videoMetrics';
+export { estimateVideoBytes, LARGE_VIDEO_BYTES };
 
 export type Item = {
   id: string;
@@ -20,7 +23,7 @@ export type Item = {
   height: number;
   creationTime: number;
   duration: number;
-  size: number; // bytes, 0 if unknown (e.g. iCloud-only original)
+  size: number; // bytes (local file size, or conservative bitrate estimate for iCloud-only videos)
   /** On-device file path when the original is local (never downloaded from iCloud). Used for thumbnail hashing. */
   localUri?: string;
   isVideo: boolean;
@@ -44,7 +47,7 @@ export type ScanResult = {
 
 export type Progress = ScanProgress;
 
-export const LARGE_VIDEO_BYTES = 100 * 1e6;
+
 
 const PAGE = 400;
 const MAX_ASSETS = 60000;
@@ -52,7 +55,11 @@ const MAX_MEASURE_DUPS = 2500;
 const MAX_MEASURE_SHOTS = 1500;
 const MAX_MEASURE_VIDEOS = 1000;
 const MAX_MEASURE_LIVE = 1000;
-const PROGRESS_THROTTLE_MS = 220;
+const MEASURE_CONCURRENCY = 4;
+const PROGRESS_THROTTLE_MS = 300;
+const DUP_SCAN_GAP_MS = 2000;
+
+
 
 const toItem = (a: MediaLibrary.Asset): Item => ({
   id: a.id,
@@ -73,19 +80,41 @@ const isScreenshot = (a: MediaLibrary.Asset) =>
   a.mediaType === 'photo' &&
   (a.mediaSubtypes?.includes('screenshot') || /^screenshot/i.test(a.filename));
 
+/** Resolve on-disk file size with fallback to legacy FileSystem.getInfoAsync (for iOS DCIM/sandbox URIs). */
+async function readLocalSize(localUri: string): Promise<number> {
+  try {
+    const s = new File(localUri).size;
+    if (typeof s === 'number' && s > 0) return s;
+  } catch {}
+  try {
+    const info = await FileSystem.getInfoAsync(localUri);
+    if (info.exists && 'size' in info && typeof info.size === 'number' && info.size > 0) {
+      return info.size;
+    }
+  } catch {}
+  return 0;
+}
+
 /** Resolve on-disk size and local path without ever downloading from iCloud. */
 async function measure(a: Item): Promise<void> {
   try {
     const info = await MediaLibrary.getAssetInfoAsync(a.id, { shouldDownloadFromNetwork: false });
-    if (!info.localUri) return;
-    a.localUri = info.localUri;
-    a.size = new File(info.localUri).size ?? 0;
+    if (info.localUri) {
+      a.localUri = info.localUri;
+      a.size = await readLocalSize(info.localUri);
+    }
   } catch {
     a.size = 0;
   }
+  if (a.isVideo && a.size <= 0 && a.duration >= 3) {
+    a.size = estimateVideoBytes(a.width, a.height, a.duration);
+  }
 }
 
-/** Bounded concurrency (8 in flight), yielding to the UI thread every few batches. */
+/** Yield a full UI frame so taps and navigation stay instant (<100ms) even on 30k+ libraries. */
+const yieldFrame = () => new Promise<void>((r) => setTimeout(r, 16));
+
+/** Bounded concurrency (4 in flight), yielding a full frame every 8 items so UI stays responsive. */
 async function measureAll(items: Item[], onTick: (item: Item) => void, signal: { cancelled: boolean }) {
   let i = 0;
   let sinceYield = 0;
@@ -95,16 +124,14 @@ async function measureAll(items: Item[], onTick: (item: Item) => void, signal: {
       await measure(item);
       if (signal.cancelled) return;
       onTick(item);
-      if (++sinceYield >= 24) {
+      if (++sinceYield >= 8) {
         sinceYield = 0;
-        await yieldToUi();
+        await yieldFrame();
       }
     }
   };
-  await Promise.all(Array.from({ length: 8 }, worker));
+  await Promise.all(Array.from({ length: MEASURE_CONCURRENCY }, worker));
 }
-
-const yieldToUi = () => new Promise<void>((r) => setTimeout(r, 0));
 
 export async function scanLibrary(
   onProgress: (p: Progress) => void,
@@ -135,7 +162,7 @@ export async function scanLibrary(
     const total = 48;
     for (let n = 1; n <= total; n += 1) {
       if (signal.cancelled) break;
-      const phase = n <= 24 ? 'reading' : n <= 38 ? 'measuring' : 'comparing';
+      const phase = n <= 20 ? 'reading' : n <= 28 ? 'grouping' : n <= 40 ? 'measuring' : 'comparing';
       live.photos = Math.round((n / total) * 320);
       live.videos = Math.round((n / total) * 28);
       live.screenshots = Math.round((n / total) * 42);
@@ -185,9 +212,9 @@ export async function scanLibrary(
     live.photos = photos.length;
     live.videos = videos.length;
     live.screenshots = screenshotCount;
-    live.photosPct = Math.round(readRatio * 45);
-    live.videosPct = Math.round(readRatio * 45);
-    live.screenshotsPct = Math.round(readRatio * 55);
+    live.photosPct = Math.round(readRatio * 40);
+    live.videosPct = Math.round(readRatio * 40);
+    live.screenshotsPct = Math.round(readRatio * 50);
     live.duplicatesPct = Math.round(readRatio * 20);
     emit('reading', read, Math.max(total, read));
 
@@ -195,6 +222,8 @@ export async function scanLibrary(
     if (page.assets.length === 0 || (page.endCursor && page.endCursor === after)) break;
     if (!shouldContinueLibraryPage(signal, page.hasNextPage, read, MAX_ASSETS)) break;
     after = page.endCursor;
+    // Yield a UI frame between pages so taps never freeze on 30k+ libraries.
+    await yieldFrame();
   }
 
   if (signal.cancelled) {
@@ -209,29 +238,56 @@ export async function scanLibrary(
     };
   }
 
-  // Reading phase complete (force monotonic floor at 40%).
+  // Phase 1 complete (40%) -> Phase 2: grouping (40% -> 55%) with chunked UI yields.
   live.photos = photos.length;
   live.videos = videos.length;
   live.screenshots = screenshotCount;
-  live.photosPct = Math.max(live.photosPct, 45);
-  live.videosPct = Math.max(live.videosPct, 45);
-  live.screenshotsPct = Math.max(live.screenshotsPct, 55);
+  live.photosPct = Math.max(live.photosPct, 40);
+  live.videosPct = Math.max(live.videosPct, 40);
+  live.screenshotsPct = Math.max(live.screenshotsPct, 50);
   live.duplicatesPct = Math.max(live.duplicatesPct, 20);
-  emit('reading', Math.max(total, read), Math.max(total, read), true);
+  emit('grouping', 0, Math.max(1, photos.length + videos.length), true);
 
-  const screenshots = photos.filter(isScreenshot).map(toItem);
-  const liveItems = photos.filter(isLive).map(toItem);
+  const screenshots: Item[] = [];
+  const liveItems: Item[] = [];
+  const nonShotPhotos: MediaLibrary.Asset[] = [];
+  for (let idx = 0; idx < photos.length; idx++) {
+    if (signal.cancelled) break;
+    const a = photos[idx];
+    if (isScreenshot(a)) screenshots.push(toItem(a));
+    else {
+      nonShotPhotos.push(a);
+      if (isLive(a)) liveItems.push(toItem(a));
+    }
+    if (idx > 0 && idx % 2000 === 0) {
+      live.photosPct = Math.max(live.photosPct, 40 + Math.round((idx / Math.max(1, photos.length)) * 15));
+      emit('grouping', idx, photos.length + videos.length);
+      await yieldFrame();
+    }
+  }
   const videoItems = videos.map(toItem).filter((v) => v.duration >= 3);
+  await yieldFrame();
 
-  // Pass 1a, metadata only: same dimensions inside one capture-time cluster.
-  const dupAssets = timeClusters(photos.filter((a) => !isScreenshot(a)));
+  // Pass 1a, metadata only: same dimensions inside capture-time cluster.
+  // Keep whole clusters intact when capping for measurement so pairs are never sliced in half.
+  const dupClusters = timeClusters(nonShotPhotos, DUP_SCAN_GAP_MS);
   const dupItems = new Map<string, Item>();
+  const dupMeasureList: Item[] = [];
   let candidateExtras = 0;
-  for (const list of dupAssets) {
+  for (const list of dupClusters) {
+    if (dupMeasureList.length + list.length > MAX_MEASURE_DUPS && dupMeasureList.length > 0) continue;
     candidateExtras += Math.max(0, list.length - 1);
-    for (const a of list) dupItems.set(a.id, toItem(a));
+    for (const a of list) {
+      const it = toItem(a);
+      dupItems.set(a.id, it);
+      dupMeasureList.push(it);
+    }
   }
   live.duplicates = candidateExtras;
+  live.photosPct = Math.max(live.photosPct, 55);
+  live.videosPct = Math.max(live.videosPct, 50);
+  live.duplicatesPct = Math.max(live.duplicatesPct, 35);
+  emit('grouping', photos.length + videos.length, Math.max(1, photos.length + videos.length), true);
 
   const stream = (extra: Partial<ScanResult>) =>
     onPartial({
@@ -245,11 +301,10 @@ export async function scanLibrary(
       partial: true,
       ...extra,
     });
-  // Stage 1 (instant): counts, screenshots and Live Photos are known from metadata alone.
+  // Stage 1: counts, screenshots and Live Photos are known from metadata alone.
   stream({});
 
-  // Measure sizes for everything we might show (bounded so 30k+ libraries finish smoothly).
-  const dupMeasureList = [...dupItems.values()].slice(0, MAX_MEASURE_DUPS);
+  // Phase 3: Measure sizes for everything we might show (bounded & responsive).
   const shotMeasureList = screenshots.slice(0, MAX_MEASURE_SHOTS);
   const videoMeasureList = [...videoItems].sort((a, b) => b.duration - a.duration).slice(0, MAX_MEASURE_VIDEOS);
   const liveMeasureList = liveItems.slice(0, MAX_MEASURE_LIVE);
@@ -274,10 +329,10 @@ export async function scanLibrary(
       const mRatio = toMeasure.length > 0 ? measured / toMeasure.length : 1;
       live.largeVideos = largeVideosFound;
       live.reclaimBytes = reclaimSoFar;
-      live.videosPct = 45 + Math.round(mRatio * 55);
-      live.screenshotsPct = 55 + Math.round(mRatio * 45);
-      live.photosPct = 45 + Math.round(mRatio * 30);
-      live.duplicatesPct = 20 + Math.round(mRatio * 30);
+      live.videosPct = 50 + Math.round(mRatio * 50);
+      live.screenshotsPct = 50 + Math.round(mRatio * 50);
+      live.photosPct = 55 + Math.round(mRatio * 25);
+      live.duplicatesPct = 35 + Math.round(mRatio * 25);
       emit('measuring', measured, toMeasure.length);
     },
     signal,
@@ -300,14 +355,14 @@ export async function scanLibrary(
   live.largeVideos = lv.length;
   live.videosPct = 100;
   live.screenshotsPct = 100;
-  live.photosPct = Math.max(live.photosPct, 75);
-  live.duplicatesPct = Math.max(live.duplicatesPct, 50);
+  live.photosPct = Math.max(live.photosPct, 80);
+  live.duplicatesPct = Math.max(live.duplicatesPct, 60);
   emit('measuring', toMeasure.length, toMeasure.length, true);
 
   // Stage 2: sizes known, so large videos and reclaimable bytes are real.
   stream({ largeVideos: lv, screenshots: [...screenshots].sort((a, b) => b.size - a.size) });
 
-  // Pass 1b (size band) + Pass 2 (perceptual hash of downscaled thumbnails, candidate groups only, cached by asset id).
+  // Phase 4: Pass 1b (size band + iCloud burst fallback) + Pass 2 (perceptual hash of downscaled thumbnails).
   const cache = new HashCache();
   await cache.load();
   const hasher = makeThumbnailHasher(async (c) => c.uri ?? null);
@@ -316,12 +371,13 @@ export async function scanLibrary(
   const { groups, stats } = await findDuplicates(candidates, {
     hasher,
     cache,
-    yieldFn: yieldToUi,
+    gapMs: DUP_SCAN_GAP_MS,
+    yieldFn: yieldFrame,
     shouldStop: () => signal.cancelled,
     onProgress: (done, cTotal) => {
       const cRatio = cTotal > 0 ? done / cTotal : 1;
-      live.duplicatesPct = 50 + Math.round(cRatio * 50);
-      live.photosPct = 75 + Math.round(cRatio * 25);
+      live.duplicatesPct = 60 + Math.round(cRatio * 40);
+      live.photosPct = 80 + Math.round(cRatio * 20);
       emit('comparing', done, cTotal);
     },
   });

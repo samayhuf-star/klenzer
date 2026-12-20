@@ -13,7 +13,7 @@ export const CLUSTER_GAP_MS = 1000;
 /** Max relative file-size spread inside a candidate group. */
 export const PASS1_SIZE_BAND = 0.05;
 /** Concurrent thumbnail hashes in flight. */
-export const HASH_CONCURRENCY = 6;
+export const HASH_CONCURRENCY = 4;
 
 export type Hasher = (c: Candidate) => Promise<string | null>;
 
@@ -48,17 +48,18 @@ export function timeClusters<T extends Pick<Candidate, 'width' | 'height' | 'cre
   return out;
 }
 
-/** Pass 1: time clusters, then file-size band. Returns groups of >= 2 items that could be the same picture. */
+/** Pass 1: time clusters, then file-size band (with tight-burst fallback for iCloud-optimized size=0 assets). */
 export function pass1Groups<T extends Candidate>(items: T[], gapMs = CLUSTER_GAP_MS, sizeBand = PASS1_SIZE_BAND): T[][] {
   return timeClusters(items, gapMs).flatMap((c) => splitBySize(c, sizeBand));
 }
 
 function splitBySize<T extends Candidate>(cluster: T[], band: number): T[][] {
-  const sorted = [...cluster].sort((a, b) => b.size - a.size);
+  const sized = cluster.filter((it) => it.size > 0).sort((a, b) => b.size - a.size);
+  const unsized = cluster.filter((it) => it.size <= 0);
   const out: T[][] = [];
+
   let cur: T[] = [];
-  for (const it of sorted) {
-    if (it.size <= 0) continue; // unknown size (iCloud-only) cannot be a candidate
+  for (const it of sized) {
     if (cur.length && (cur[0].size - it.size) / cur[0].size > band) {
       if (cur.length > 1) out.push(cur);
       cur = [];
@@ -66,6 +67,22 @@ function splitBySize<T extends Candidate>(cluster: T[], band: number): T[][] {
     cur.push(it);
   }
   if (cur.length > 1) out.push(cur);
+
+  // iCloud-optimized photos have size===0 because originals aren't downloaded locally.
+  // Keep tight same-dimension burst/duplicate clusters (<= 1s apart) instead of dropping them to 0.
+  if (unsized.length > 1) {
+    unsized.sort((a, b) => a.creationTime - b.creationTime);
+    let uCur: T[] = [];
+    for (const it of unsized) {
+      if (uCur.length && toMs(it.creationTime) - toMs(uCur[uCur.length - 1].creationTime) > CLUSTER_GAP_MS) {
+        if (uCur.length > 1) out.push(uCur);
+        uCur = [];
+      }
+      uCur.push(it);
+    }
+    if (uCur.length > 1) out.push(uCur);
+  }
+
   return out;
 }
 
@@ -79,7 +96,7 @@ export async function mapBounded<T, R>(
   const out = new Array<R>(list.length);
   let next = 0;
   let sinceYield = 0;
-  const yieldEvery = opts.yieldEvery ?? concurrency * 4;
+  const yieldEvery = opts.yieldEvery ?? concurrency * 2;
   const worker = async () => {
     while (next < list.length && !opts.shouldStop?.()) {
       const i = next++;
@@ -102,7 +119,14 @@ function clusterByHash<T extends Candidate>(group: T[], hashes: (string | null)[
     for (let j = i + 1; j < group.length; j++) {
       const a = hashes[i];
       const b = hashes[j];
-      const same = a && b ? hamming(a, b) <= maxBits : group[i].creationTime === group[j].creationTime && group[i].size > 0 && Math.abs(group[i].size - group[j].size) / group[i].size <= 0.01;
+      const dt = Math.abs(toMs(group[i].creationTime) - toMs(group[j].creationTime));
+      const same =
+        a && b
+          ? hamming(a, b) <= maxBits
+          : group[i].size > 0 && group[j].size > 0
+            ? group[i].creationTime === group[j].creationTime &&
+              Math.abs(group[i].size - group[j].size) / group[i].size <= 0.01
+            : group[i].size <= 0 && group[j].size <= 0 && dt <= CLUSTER_GAP_MS;
       if (same) parent[find(i)] = find(j);
     }
   }
@@ -123,13 +147,14 @@ export async function findDuplicates<T extends Candidate>(
     cache: HashCache;
     concurrency?: number;
     maxBits?: number;
+    gapMs?: number;
     yieldFn?: () => Promise<void>;
     shouldStop?: () => boolean;
     onProgress?: (done: number, total: number) => void;
   },
 ): Promise<{ groups: T[][]; stats: PipelineStats }> {
   const maxBits = opts.maxBits ?? HASH_MATCH_BITS;
-  const candidates = pass1Groups(photos);
+  const candidates = pass1Groups(photos, opts.gapMs ?? CLUSTER_GAP_MS);
   const flat = candidates.flat();
   const stats: PipelineStats = { candidates: flat.length, groups: 0, hashed: 0, cacheHits: 0, hashFailures: 0 };
   const hashOf = new Map<string, string | null>();
@@ -138,6 +163,11 @@ export async function findDuplicates<T extends Candidate>(
     flat,
     opts.concurrency ?? HASH_CONCURRENCY,
     async (c) => {
+      if (c.size <= 0 && !c.uri) {
+        hashOf.set(c.id, null);
+        opts.onProgress?.(++done, flat.length);
+        return;
+      }
       const sig = assetSignature(c);
       let h: string | null | undefined = opts.cache.get(c.id, sig);
       if (h) stats.cacheHits++;

@@ -39,7 +39,13 @@ export function SummaryRow({ icon, tone, soft, label, count, spoken, onPress, te
         <Text style={[styles.label, { color: colors.text2 }]} numberOfLines={2} maxFontSizeMultiplier={MAX_FONT_SCALE.chrome}>
           {label}
         </Text>
-        <RollingNumber text={count} style={[styles.count, { color: colors.text }]} lineHeight={22} />
+        {/[%·]/.test(count) ? (
+          <Text style={[styles.count, { color: colors.text }]} numberOfLines={1} maxFontSizeMultiplier={MAX_FONT_SCALE.chrome}>
+            {count}
+          </Text>
+        ) : (
+          <RollingNumber text={count} style={[styles.count, { color: colors.text }]} lineHeight={22} />
+        )}
       </View>
       <Ionicons name="chevron-forward" size={16} color={colors.text3} />
     </PressableScale>

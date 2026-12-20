@@ -20,7 +20,7 @@ import { initAds, preloadInterstitial } from './ads';
 import { logAnalyticsEvent, track } from './analytics';
 import { cue } from './feedback';
 import { recordNonFatal } from './crashlytics';
-import { loadSummary, saveSummary, ScanSummary, summarize as summarizeNow } from './scanCache';
+import { loadSummary, saveSummary, saveSummaryDirect, ScanSummary, summarize as summarizeNow } from './scanCache';
 import { doneToday, emptyStreak, loadStreak, NewClutter, recordCleanupDay, saveStreak, StreakState, todaysNewClutter, visibleStreak } from './streak';
 import { daysSinceInstall } from './winback';
 import { retentionTags } from './reminderPlan';
@@ -32,7 +32,7 @@ import { hasProFeatures, purchaseUiEnabled } from './platformAccess';
 import { rewardedConvertActive } from './rewardedUnlock';
 import { endScanActivity, startScanActivity, syncWidgetSnapshot, updateScanActivity } from './liveActivity';
 import { reclaimableBytes } from './reclaim';
-import { idleScanUi, reduceScanUi, ScanUi, shouldKeepScanResult } from './scan-session';
+import { idleScanUi, isScanLocked, reduceScanUi, releaseScanLock, ScanUi, shouldKeepScanResult, tryAcquireScanLock } from './scan-session';
 import { deleteItems, Item, Progress, ScanResult, scanLibrary } from './scanner';
 import { clearTemp, tempBytes } from './temp';
 import { disableReminders, enableReminders, permissionState, remindersPref, scheduleReminders } from './reminders';
@@ -127,7 +127,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const resultRef = useRef<ScanResult | null>(null);
   const scanInFlightRef = useRef(false);
   const hasAutoScannedRef = useRef(false);
-  const [duplicateContactsCount, setDuplicateContactsCount] = useState<number | null>(null);
+  const [duplicateContactsCount, setDuplicateContactsCountState] = useState<number | null>(null);
+  const duplicateContactsRef = useRef<number | null>(null);
   const contactsLiveRef = useRef({ count: 0, pct: 0 });
   const [lifetimeFreed, setLifetimeFreed] = useState(0);
   const [lifetimeItems, setLifetimeItems] = useState(0);
@@ -140,6 +141,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [allowance, setAllowance] = useState<Allowance | null>(null);
   const [dayTick, setDayTick] = useState(0);
   const [cachedSummary, setCachedSummary] = useState<ScanSummary | null>(null);
+  const setDuplicateContactsCount = useCallback((count: number | null) => {
+    duplicateContactsRef.current = count;
+    setDuplicateContactsCountState(count);
+    setCachedSummary((prev) => {
+      if (!prev) return prev;
+      const next = { ...prev, duplicateContacts: count };
+      void saveSummaryDirect(next);
+      return next;
+    });
+  }, []);
   const [streakState, setStreakState] = useState<StreakState>(emptyStreak);
   const streakRef = useRef<StreakState>(emptyStreak());
   const signal = useRef({ cancelled: false });
@@ -194,6 +205,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       try {
         const [sum, st] = await Promise.all([loadSummary(), loadStreak()]);
         setCachedSummary(sum);
+        if (sum && typeof sum.duplicateContacts === 'number') {
+          duplicateContactsRef.current = sum.duplicateContacts;
+          setDuplicateContactsCountState(sum.duplicateContacts);
+        }
         streakRef.current = st;
         setStreakState(st);
       } catch {}
@@ -420,11 +435,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const scan = useCallback(async () => {
     // Strict single-flight lock: never cancel or restart an already-running scan.
-    if (scanInFlightRef.current || scanUiRef.current.scanning) return;
+    if (isScanLocked() || scanInFlightRef.current || scanUiRef.current.scanning) return;
     let a = access;
     if (a === 'unknown' || a === 'denied') a = await requestAccess();
     if (a !== 'granted' && a !== 'limited') return;
-    if (scanInFlightRef.current || scanUiRef.current.scanning) return;
+    if (scanInFlightRef.current || scanUiRef.current.scanning || !tryAcquireScanLock()) return;
 
     scanInFlightRef.current = true;
     const local = { cancelled: false };
@@ -467,7 +482,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             },
           };
           dispatchScan({ type: 'progress', generation, progress: merged });
-          updateScanActivity(next.phase, next.done, next.total, Math.max(gbFound, next.live.reclaimBytes) / 1e9);
+          const laPhase = next.phase === 'grouping' ? 'reading' : next.phase;
+          updateScanActivity(laPhase, next.done, next.total, Math.max(gbFound, next.live.reclaimBytes) / 1e9);
         },
         local,
         (partial) => {
@@ -483,8 +499,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         resultRef.current = r;
         setResult(r);
         gbFound = reclaimableBytes(r);
-        setCachedSummary(summarizeNow(r));
-        void saveSummary(r);
+        setCachedSummary(summarizeNow(r, duplicateContactsRef.current));
+        void saveSummary(r, duplicateContactsRef.current);
         void track.scanCompleted({
           durationMs: Date.now() - t0,
           photos: r.photoCount,
@@ -498,13 +514,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       recordNonFatal(e, 'scan');
     } finally {
       if (signal.current === local) {
+        releaseScanLock();
         scanInFlightRef.current = false;
       }
       dispatchScan({ type: 'finish', generation, cancelled: local.cancelled, error: scanError });
       void endScanActivity(gbFound / 1e9);
       refreshDisk();
     }
-  }, [access, requestAccess, refreshDisk, dispatchScan]);
+  }, [access, requestAccess, refreshDisk, dispatchScan, setDuplicateContactsCount]);
 
   // App-level once-per-launch auto-scan: survives tab/screen switches without restarting or resetting.
   useEffect(() => {
@@ -524,6 +541,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const cancelScan = useCallback(() => {
     // Drop the dashboard back to idle before the native page call returns.
     signal.current.cancelled = true;
+    releaseScanLock();
     scanInFlightRef.current = false;
     dispatchScan({ type: 'cancel' });
   }, [dispatchScan]);
@@ -590,20 +608,25 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           patch((r) => r.map((x) => (x.kind === media[i].kind ? { ...x, status: 'done', done: x.count, note: undefined } : x)));
           await new Promise((res) => setTimeout(res, 350));
         }
-        setResult(
-          (r) =>
-            r && {
-              ...r,
-              photoCount: r.photoCount - all.filter((i) => !i.isVideo).length,
-              videoCount: r.videoCount - all.filter((i) => i.isVideo).length,
-              screenshots: r.screenshots.filter((i) => !gone.has(i.id)),
-              largeVideos: r.largeVideos.filter((i) => !gone.has(i.id)),
-              livePhotos: r.livePhotos.filter((i) => !gone.has(i.id)),
-              duplicates: r.duplicates
-                .map((g) => ({ ...g, items: g.items.filter((i) => !gone.has(i.id)) }))
-                .filter((g) => g.items.length > 1),
-            },
-        );
+        setResult((r) => {
+          if (!r) return r;
+          const updated: ScanResult = {
+            ...r,
+            photoCount: Math.max(0, r.photoCount - all.filter((i) => !i.isVideo).length),
+            videoCount: Math.max(0, r.videoCount - all.filter((i) => i.isVideo).length),
+            screenshots: r.screenshots.filter((i) => !gone.has(i.id)),
+            largeVideos: r.largeVideos.filter((i) => !gone.has(i.id)),
+            livePhotos: r.livePhotos.filter((i) => !gone.has(i.id)),
+            duplicates: r.duplicates
+              .map((g) => ({ ...g, items: g.items.filter((i) => !gone.has(i.id)) }))
+              .filter((g) => g.items.length > 1),
+          };
+          resultRef.current = updated;
+          const nextSummary = summarizeNow(updated, duplicateContactsRef.current);
+          setCachedSummary(nextSummary);
+          void saveSummaryDirect(nextSummary);
+          return updated;
+        });
         if (Platform.OS === 'ios' && mediaBytes > 0) {
           freedNow -= mediaBytes;
           const baselineFree = pending?.baselineFree ?? (await getDiskInfo()).free;
@@ -803,7 +826,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       tempSize, pending, dismissPending, openPhotos, reminders, setReminders, lifetimeFreed, lifetimeItems, lastFreed,
       cachedSummary, streak: streakShown, newClutter, duplicateContactsCount, setDuplicateContactsCount,
     }),
-    [ready, onboarded, finishOnboarding, paywallPending, clearPaywallPending, access, canAskAgain, requestAccess, manageLimited, disk, refreshDisk, scanning, progress, result, scan, cancelScan, cleaning, startClean, startConvert, completeUnlock, isPro, freeLeft, tempSize, pending, dismissPending, openPhotos, reminders, setReminders, lifetimeFreed, lifetimeItems, lastFreed, cachedSummary, streakShown, newClutter, duplicateContactsCount],
+    [ready, onboarded, finishOnboarding, paywallPending, clearPaywallPending, access, canAskAgain, requestAccess, manageLimited, disk, refreshDisk, scanning, progress, result, scan, cancelScan, cleaning, startClean, startConvert, completeUnlock, isPro, freeLeft, tempSize, pending, dismissPending, openPhotos, reminders, setReminders, lifetimeFreed, lifetimeItems, lastFreed, cachedSummary, streakShown, newClutter, duplicateContactsCount, setDuplicateContactsCount],
   );
   return <StoreCtx.Provider value={value}>{children}</StoreCtx.Provider>;
 }

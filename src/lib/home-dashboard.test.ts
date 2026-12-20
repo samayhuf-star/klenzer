@@ -79,9 +79,11 @@ describe('scan state machine & live home dashboard', () => {
     });
     expect(ui.progress?.overallPct).toBe(34);
 
-    // Measuring starts at done=0 of 12,549 -> overallPct MUST NOT drop back to 0!
-    const p2 = computeOverallPct('measuring', 0, 12549, ui.progress!.overallPct);
-    expect(p2).toBe(40);
+    // Grouping starts at 40% -> Measuring starts at 55% -> NEVER drops back to 0!
+    const pGroup = computeOverallPct('grouping', 0, 31208, ui.progress!.overallPct);
+    expect(pGroup).toBe(40);
+    const p2 = computeOverallPct('measuring', 0, 12549, pGroup);
+    expect(p2).toBe(55);
     ui = reduceScanUi(ui, {
       type: 'progress',
       generation: gen,
@@ -90,12 +92,12 @@ describe('scan state machine & live home dashboard', () => {
         done: 0,
         total: 12549,
         overallPct: p2,
-        live: { ...emptyLiveStats(), photos: 25000, videos: 1839, photosPct: 45, videosPct: 45 },
+        live: { ...emptyLiveStats(), photos: 25000, videos: 1839, photosPct: 55, videosPct: 50 },
       },
     });
-    expect(ui.progress?.overallPct).toBe(40);
+    expect(ui.progress?.overallPct).toBe(55);
 
-    // Even if an out-of-order lower pct arrives, reducer clamps monotonically.
+    // Even if an out-of-order lower pct arrives (e.g. 13% -> 4%), reducer clamps monotonically.
     ui = reduceScanUi(ui, {
       type: 'progress',
       generation: gen,
@@ -107,9 +109,9 @@ describe('scan state machine & live home dashboard', () => {
         live: { ...emptyLiveStats(), photos: 100, photosPct: 10 },
       },
     });
-    expect(ui.progress?.overallPct).toBe(40);
+    expect(ui.progress?.overallPct).toBe(55);
     expect(ui.progress?.live.photos).toBe(25000);
-    expect(ui.progress?.live.photosPct).toBe(45);
+    expect(ui.progress?.live.photosPct).toBe(55);
 
     // Comparing completes at 100%
     const p3 = computeOverallPct('comparing', 500, 500, ui.progress!.overallPct);
