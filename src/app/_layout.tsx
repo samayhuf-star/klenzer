@@ -5,6 +5,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useState } from 'react';
 import { Platform, View } from 'react-native';
+import { adsSuppressed, purchaseUiEnabled } from '../lib/platformAccess';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AnimatedSplash } from '../components/AnimatedSplash';
 import { AppOpenAds } from '../components/AppOpenAds';
@@ -26,6 +27,7 @@ function PaywallGate() {
   const { ready, onboarded, paywallPending } = useStore();
   const path = usePathname();
   useEffect(() => {
+    if (!purchaseUiEnabled(Platform.OS)) return; // Android is free with ads: never open the paywall.
     if (!ready || !onboarded || !paywallPending) return;
     if (path === '/paywall') return;
     router.replace({ pathname: '/paywall', params: { placement: 'onboarding' } });
@@ -45,7 +47,7 @@ function Shell() {
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
       <StatusBar style={theme.statusBar} />
       <PaywallGate />
-      <AppOpenAds isSubscriber={isPro} onboarded={onboarded} />
+      <AppOpenAds isSubscriber={adsSuppressed(isPro, Platform.OS)} onboarded={onboarded} />
       {loaded && ready && (
         <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg }, animation: 'slide_from_right' }}>
           <Stack.Protected guard={!onboarded}>

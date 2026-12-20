@@ -28,6 +28,7 @@ import { setRetentionTags } from './push';
 import { usedRatio } from './storage';
 import { isScreenshotDemo, markScreenshotDemoUi, SCREENSHOT_DEMO_TEMP_BYTES, screenshotDemoDisk, screenshotDemoScanResult } from './screenshot-demo';
 import { initIAP, onEntitlementChange, refreshEntitlements } from './purchases';
+import { hasProFeatures, purchaseUiEnabled } from './platformAccess';
 import { rewardedConvertActive } from './rewardedUnlock';
 import { endScanActivity, startScanActivity, syncWidgetSnapshot, updateScanActivity } from './liveActivity';
 import { reclaimableBytes } from './reclaim';
@@ -136,11 +137,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const signal = useRef({ cancelled: false });
   const allowanceRef = useRef<Allowance | null>(null);
   const isProRef = useRef(false);
+  // Feature gates use hasProFeatures (always true on Android, where the app is free with ads).
+  const proFeaturesRef = useRef(hasProFeatures(false, Platform.OS));
   const afterUnlock = useRef<CleanPlan | null>(null);
   const afterUnlockConvert = useRef<{ items: Item[]; videoBytes: number } | null>(null);
 
   useEffect(() => {
     isProRef.current = isPro;
+    proFeaturesRef.current = hasProFeatures(isPro, Platform.OS);
   }, [isPro]);
 
   useEffect(() => {
@@ -198,6 +202,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     let alive = true;
     (async () => {
       try {
+        // Android is free with ads: skip the store connection entirely and start ads right away.
+        if (!purchaseUiEnabled(Platform.OS)) {
+          void initAds(false);
+          void preloadInterstitial(false);
+          return;
+        }
         await initIAP();
         const pro = await refreshEntitlements();
         if (alive) {
@@ -232,11 +242,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const finishOnboarding = useCallback(() => {
     setOnboarded(true);
-    setPaywallPending(true);
+    const showPostOnboardingPaywall = purchaseUiEnabled(Platform.OS);
+    setPaywallPending(showPostOnboardingPaywall);
     void logAnalyticsEvent('onboarding_complete');
     AsyncStorage.multiSet([
       [KEYS.onboarded, '1'],
-      [KEYS.paywallPending, '1'],
+      [KEYS.paywallPending, showPostOnboardingPaywall ? '1' : '0'],
     ]).catch(() => {});
   }, []);
 
@@ -621,7 +632,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [refreshDisk, pollDisk, recordWin]);
 
   const spendFree = useCallback((items: number) => {
-    if (items <= 0 || isProRef.current) return;
+    if (items <= 0 || proFeaturesRef.current) return;
     const next = consumeAllowance(allowanceRef.current, items, new Date());
     allowanceRef.current = next;
     setAllowance(next);
@@ -643,7 +654,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         });
       };
       const remaining = freeLeftNow();
-      const d = decideGate({ isPro: isProRef.current, feature: 'delete', count: total, remaining });
+      const d = decideGate({ isPro: proFeaturesRef.current, feature: 'delete', count: total, remaining });
       if (!d.needsPaywall) return run(plan, d.countsAgainstAllowance);
       const upgrade = (placement: 'daily-limit' | 'pro') => {
         void track.quotaHit(placement, d.blocked);
@@ -651,7 +662,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         afterUnlockConvert.current = null;
         router.push({ pathname: '/paywall', params: { placement } });
       };
-      if (shouldOpenDailyLimit({ isPro: isProRef.current, remaining, count: total })) return upgrade('daily-limit');
+      if (shouldOpenDailyLimit({ isPro: proFeaturesRef.current, remaining, count: total })) return upgrade('daily-limit');
       const freePlan = takeAcrossGroups(plan, d.freeNow - (hasTemp ? 1 : 0), (g) => g.kind === 'temp');
       const buttons: { text: string; style?: 'cancel'; onPress?: () => void }[] = [{ text: 'Not now', style: 'cancel' }];
       if (d.freeNow > 0) buttons.push({ text: `Clean ${d.freeNow.toLocaleString('en-US')} free`, onPress: () => run(freePlan, true) });
@@ -724,7 +735,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const freeLeft = useMemo(() => {
     void dayTick;
-    return isPro ? Number.POSITIVE_INFINITY : remainingFree(allowance, new Date());
+    return hasProFeatures(isPro, Platform.OS) ? Number.POSITIVE_INFINITY : remainingFree(allowance, new Date());
   }, [allowance, dayTick, isPro]);
 
   const value = useMemo<Ctx>(

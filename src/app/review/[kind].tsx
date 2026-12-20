@@ -14,6 +14,7 @@ import { ScreenHeader } from '../../components/ScreenHeader';
 import { formatBytes, formatDate, formatDuration } from '../../lib/format';
 import { dupExtras, Item } from '../../lib/scanner';
 import { showRewardedForConvert } from '../../lib/ads';
+import { hasProFeatures } from '../../lib/platformAccess';
 import { useStore } from '../../lib/store';
 import { fonts, MIN_TARGET, radius, useTheme } from '../../theme';
 import type { ThemePalette } from '../../theme';
@@ -103,7 +104,7 @@ export default function Review() {
   const gap = 6;
   const cols = layout.isExtraWide ? 6 : layout.isWide ? 4 : 3;
   const cell = (width - 40 - gap * (cols - 1)) / cols;
-  const limitLabel = !isPro && freeLeft <= 0 && chosen.length > 0;
+  const limitLabel = !hasProFeatures(isPro, Platform.OS) && freeLeft <= 0 && chosen.length > 0;
 
   const header = (
     <View style={{ gap: 12, paddingBottom: 14 }}>
@@ -168,7 +169,7 @@ export default function Review() {
               onPress={doConvert}
               accessibilityLabel="Convert to still"
             />
-            {!isPro && (
+            {!hasProFeatures(isPro, Platform.OS) && (
               <Button
                 variant="ghost"
                 disabled={chosen.length === 0}

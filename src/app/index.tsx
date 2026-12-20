@@ -26,6 +26,7 @@ import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
 import { track } from '../lib/analytics';
 import { formatBytes, formatGB } from '../lib/format';
 import { smartCleanGate } from '../lib/paywallTrigger';
+import { adsSuppressed, hasProFeatures } from '../lib/platformAccess';
 import { AI_SUBTITLE, CONTACT_SUBTITLE, DockId, homeCounts, homeDashboard, photoSubtitle, videoSubtitle } from '../lib/home-dashboard';
 import { KINDS, kindTone } from '../lib/kinds';
 import { reclaimableBytes } from '../lib/reclaim';
@@ -115,7 +116,7 @@ export default function Home() {
       return;
     }
     const planItems = plan.reduce((n, p) => n + (p.kind === 'temp' ? 1 : p.items.length), 0);
-    const gate = smartCleanGate({ isPro, planItems, remaining: freeLeft });
+    const gate = smartCleanGate({ isPro: hasProFeatures(isPro, Platform.OS), planItems, remaining: freeLeft });
     if (gate.action === 'paywall') {
       // Free quota is spent: go straight to the paywall at the moment of intent instead of a dead-end confirm.
       void track.quotaHit('smart-clean', gate.blocked);
@@ -364,7 +365,7 @@ export default function Home() {
             <Animated.View entering={enter(200)} testID="scan-results" style={{ gap: 10 }}>
               <Text accessibilityRole="header" style={[styles.section, { color: colors.text }]}>More to clean</Text>
               <MoreRow kind="screenshots" count={result.screenshots.length} bytes={sum(result.screenshots)} />
-              <ToolsNativeAd isSubscriber={isPro} />
+              <ToolsNativeAd isSubscriber={adsSuppressed(isPro, Platform.OS)} />
               {Platform.OS === 'ios' && <MoreRow kind="live" count={result.livePhotos.length} bytes={sum(result.livePhotos)} />}
               <MoreRow
                 kind="temp"
@@ -393,7 +394,7 @@ export default function Home() {
               </Text>
             </View>
           )}
-          <HomeBannerAd isSubscriber={isPro} />
+          <HomeBannerAd isSubscriber={adsSuppressed(isPro, Platform.OS)} />
         </View>
       </ScrollView>
       {chrome.showDock && <FloatingDock active="clean" onSelect={onDock} />}

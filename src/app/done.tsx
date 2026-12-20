@@ -2,6 +2,7 @@ import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { Platform, StyleSheet, View } from 'react-native';
+import { adsSuppressed } from '../lib/platformAccess';
 import Animated, { FadeIn, FadeInUp, ZoomIn } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '../components/AppText';
@@ -31,7 +32,7 @@ export default function Done() {
     (async () => {
       // The interstitial decides first. A rating prompt is only ever considered when NO ad was shown on this
       // screen (and the policy additionally enforces a post-ad cooldown, a 60-day gap and 3 per year).
-      const adShown = await maybeShowInterstitial(isPro, 'done');
+      const adShown = await maybeShowInterstitial(adsSuppressed(isPro, Platform.OS), 'done');
       if (!alive) return;
       timer = setTimeout(() => {
         void maybeRequestReview({ freedBytes: lastFreed?.bytes ?? 0, itemsRemoved: lastFreed?.count ?? 0, adShownThisVisit: adShown }, 'cleanup_win');

@@ -3,7 +3,8 @@ import * as Application from 'expo-application';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Alert, Linking, ScrollView, StyleSheet, Switch, View } from 'react-native';
+import { Alert, Linking, Platform, ScrollView, StyleSheet, Switch, View } from 'react-native';
+import { purchaseUiEnabled } from '../lib/platformAccess';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '../components/AppText';
 import { Card } from '../components/Card';
@@ -63,6 +64,7 @@ export default function Settings() {
       <ScreenHeader title="Settings" />
       <ContentContainer narrow={!layout.isExtraWide}>
       <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: insets.bottom + 40, gap: 16 }}>
+        {purchaseUiEnabled(Platform.OS) && (
         <PressableScale
           testID="go-unlimited"
           onPress={() => router.push({ pathname: '/paywall', params: { placement: 'settings' } })}
@@ -79,6 +81,7 @@ export default function Settings() {
           </View>
           <Ionicons name="chevron-forward" size={18} color={colors.text3} />
         </PressableScale>
+        )}
 
         <View accessibilityRole="radiogroup" style={{ gap: 10 }}>
           <Text accessibilityRole="header" style={[styles.section, { color: colors.text2 }]}>COLOR THEME</Text>
@@ -121,7 +124,9 @@ export default function Settings() {
             <Text style={[styles.label, { color: colors.text }]}>Sound effects</Text>
             <Switch testID="sfx-toggle" value={sfx} onValueChange={toggleSfx} trackColor={{ true: colors.accent, false: colors.track }} accessible={false} />
           </View>
-          <Row icon="refresh-outline" label="Restore Purchases" onPress={doRestore} chevron />
+          {purchaseUiEnabled(Platform.OS) && (
+            <Row icon="refresh-outline" label="Restore Purchases" onPress={doRestore} chevron />
+          )}
         </Card>
         <Card style={styles.group}>
           <Row icon="shield-checkmark-outline" label="Privacy Policy" onPress={() => router.push('/privacy')} chevron />
