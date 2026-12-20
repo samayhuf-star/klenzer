@@ -3,7 +3,7 @@ import * as Application from 'expo-application';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Alert, Linking, Platform, ScrollView, StyleSheet, Switch, View } from 'react-native';
+import { Alert, Linking, Platform, ScrollView, Share, StyleSheet, Switch, View } from 'react-native';
 import { purchaseUiEnabled } from '../lib/platformAccess';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '../components/AppText';
@@ -17,6 +17,7 @@ import { cue } from '../lib/feedback';
 import { formatBytes } from '../lib/format';
 import { loadSoundPref, setSoundEnabled } from '../lib/soundPrefs';
 import { requestReviewFromSettings } from '../lib/storeReview';
+import { buildShareAppPayload } from '../lib/shareApp';
 import { GO_UNLIMITED } from '../lib/paywall';
 import { SUPPORT_EMAIL } from '../lib/config';
 import { restore } from '../lib/purchases';
@@ -52,6 +53,17 @@ export default function Settings() {
     if (r === 'restored') Alert.alert('Restored', 'Klenzer Pro is unlocked on this device.');
     else if (r === 'none') Alert.alert('Nothing to restore', 'No previous Klenzer purchase was found for this store account.');
     else if (r === 'error') Alert.alert('Restore did not finish', 'Please try again in a moment.');
+  };
+
+  const doShare = async () => {
+    try {
+      const payload = buildShareAppPayload(Platform.OS);
+      await Share.share(
+        Platform.OS === 'ios'
+          ? { title: payload.title, message: payload.message, url: payload.url }
+          : { title: payload.title, message: payload.message },
+      );
+    } catch {}
   };
 
   const pick = (id: ThemeId, name: string) => {
@@ -130,6 +142,7 @@ export default function Settings() {
         </Card>
         <Card style={styles.group}>
           <Row icon="shield-checkmark-outline" label="Privacy Policy" onPress={() => router.push('/privacy')} chevron />
+          <Row icon="share-outline" label="Share AI Klenzer" onPress={() => void doShare()} chevron />
           <Row icon="star-outline" label="Rate Klenzer" onPress={() => void requestReviewFromSettings()} chevron />
           <Row icon="mail-outline" label="Contact support" onPress={() => Linking.openURL(`mailto:${SUPPORT_EMAIL}?subject=Klenzer%20support`)} chevron />
         </Card>

@@ -36,6 +36,7 @@ import { idleScanUi, reduceScanUi, ScanUi, shouldKeepScanResult } from './scan-s
 import { deleteItems, Item, Progress, ScanResult, scanLibrary } from './scanner';
 import { clearTemp, tempBytes } from './temp';
 import { disableReminders, enableReminders, permissionState, remindersPref, scheduleReminders } from './reminders';
+import { duplicateContactsExtraCount, getContactsPermissionStatus, scanDuplicateContacts } from './contacts';
 
 type Access = 'unknown' | 'granted' | 'limited' | 'denied';
 
@@ -92,6 +93,8 @@ type Ctx = {
   cachedSummary: ScanSummary | null;
   streak: { current: number; best: number; doneToday: boolean };
   newClutter: NewClutter;
+  duplicateContactsCount: number | null;
+  setDuplicateContactsCount: (count: number | null) => void;
 };
 
 const KEYS = {
@@ -121,6 +124,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [scanUi, setScanUi] = useState<ScanUi>(idleScanUi);
   const scanUiRef = useRef<ScanUi>(idleScanUi());
   const [result, setResult] = useState<ScanResult | null>(null);
+  const resultRef = useRef<ScanResult | null>(null);
+  const scanInFlightRef = useRef(false);
+  const hasAutoScannedRef = useRef(false);
+  const [duplicateContactsCount, setDuplicateContactsCount] = useState<number | null>(null);
+  const contactsLiveRef = useRef({ count: 0, pct: 0 });
   const [lifetimeFreed, setLifetimeFreed] = useState(0);
   const [lifetimeItems, setLifetimeItems] = useState(0);
   const [lastFreed, setLastFreed] = useState<LastFreed | null>(null);
@@ -141,6 +149,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const proFeaturesRef = useRef(hasProFeatures(false, Platform.OS));
   const afterUnlock = useRef<CleanPlan | null>(null);
   const afterUnlockConvert = useRef<{ items: Item[]; videoBytes: number } | null>(null);
+
+  useEffect(() => {
+    resultRef.current = result;
+  }, [result]);
 
   useEffect(() => {
     isProRef.current = isPro;
@@ -407,37 +419,68 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const progress = scanUi.progress;
 
   const scan = useCallback(async () => {
+    // Strict single-flight lock: never cancel or restart an already-running scan.
+    if (scanInFlightRef.current || scanUiRef.current.scanning) return;
     let a = access;
     if (a === 'unknown' || a === 'denied') a = await requestAccess();
     if (a !== 'granted' && a !== 'limited') return;
-    signal.current.cancelled = true;
+    if (scanInFlightRef.current || scanUiRef.current.scanning) return;
+
+    scanInFlightRef.current = true;
     const local = { cancelled: false };
     signal.current = local;
     const started = dispatchScan({ type: 'start' });
     const generation = started.generation;
     const t0 = Date.now();
     cue('scan_start');
-    void track.scanStarted(result ? 'auto' : 'manual');
+    void track.scanStarted(resultRef.current ? 'manual' : 'auto');
     void startScanActivity();
     let gbFound = 0;
     let pings = 0;
+    let scanError: string | null = null;
+
+    // If contacts permission is already granted, silently scan duplicate contacts in parallel.
+    contactsLiveRef.current = { count: 0, pct: 0 };
+    void (async () => {
+      try {
+        const cPerm = await getContactsPermissionStatus();
+        if (cPerm !== 'granted' || local.cancelled) return;
+        contactsLiveRef.current = { count: 0, pct: 25 };
+        const { groups } = await scanDuplicateContacts();
+        if (local.cancelled) return;
+        const extra = duplicateContactsExtraCount(groups);
+        contactsLiveRef.current = { count: extra, pct: 100 };
+        setDuplicateContactsCount(extra);
+      } catch {}
+    })();
+
     try {
       const r = await scanLibrary(
         (next) => {
           if (local.cancelled) return;
-          dispatchScan({ type: 'progress', generation, progress: next });
-          updateScanActivity(next.phase, next.done, next.total, gbFound / 1e9);
+          const merged = {
+            ...next,
+            live: {
+              ...next.live,
+              duplicateContacts: contactsLiveRef.current.count,
+              contactsPct: contactsLiveRef.current.pct,
+            },
+          };
+          dispatchScan({ type: 'progress', generation, progress: merged });
+          updateScanActivity(next.phase, next.done, next.total, Math.max(gbFound, next.live.reclaimBytes) / 1e9);
         },
         local,
         (partial) => {
           // Stream stage results straight onto Home; a cancelled or superseded scan never paints.
           if (!shouldKeepScanResult(scanUiRef.current, generation, local.cancelled)) return;
+          resultRef.current = partial;
           setResult(partial);
           gbFound = reclaimableBytes(partial);
           if (pings++ < 3) cue('discovery_ping');
         },
       );
       if (shouldKeepScanResult(scanUiRef.current, generation, local.cancelled)) {
+        resultRef.current = r;
         setResult(r);
         gbFound = reclaimableBytes(r);
         setCachedSummary(summarizeNow(r));
@@ -451,13 +494,26 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         });
       }
     } catch (e) {
+      scanError = e instanceof Error ? e.message : 'Scan failed';
       recordNonFatal(e, 'scan');
     } finally {
-      dispatchScan({ type: 'finish', generation, cancelled: local.cancelled });
+      if (signal.current === local) {
+        scanInFlightRef.current = false;
+      }
+      dispatchScan({ type: 'finish', generation, cancelled: local.cancelled, error: scanError });
       void endScanActivity(gbFound / 1e9);
       refreshDisk();
     }
-  }, [access, requestAccess, refreshDisk, dispatchScan, result]);
+  }, [access, requestAccess, refreshDisk, dispatchScan]);
+
+  // App-level once-per-launch auto-scan: survives tab/screen switches without restarting or resetting.
+  useEffect(() => {
+    if (!ready || !onboarded || hasAutoScannedRef.current) return;
+    if (access !== 'granted' && access !== 'limited') return;
+    if (scanInFlightRef.current || scanUiRef.current.scanning || resultRef.current) return;
+    hasAutoScannedRef.current = true;
+    void scan();
+  }, [ready, onboarded, access, scan]);
 
   // Keep the Home Screen widget's App Group snapshot fresh (no-op off iOS / without the native module).
   const widgetReclaim = result ? reclaimableBytes(result) : cachedSummaryReclaim(cachedSummary);
@@ -468,6 +524,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const cancelScan = useCallback(() => {
     // Drop the dashboard back to idle before the native page call returns.
     signal.current.cancelled = true;
+    scanInFlightRef.current = false;
     dispatchScan({ type: 'cancel' });
   }, [dispatchScan]);
 
@@ -744,9 +801,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       openSettings: () => Linking.openSettings(), manageLimited,
       disk, refreshDisk, scanning, progress, result, scan, cancelScan, cleaning, startClean, startConvert, completeUnlock, isPro, freeLeft,
       tempSize, pending, dismissPending, openPhotos, reminders, setReminders, lifetimeFreed, lifetimeItems, lastFreed,
-      cachedSummary, streak: streakShown, newClutter,
+      cachedSummary, streak: streakShown, newClutter, duplicateContactsCount, setDuplicateContactsCount,
     }),
-    [ready, onboarded, finishOnboarding, paywallPending, clearPaywallPending, access, canAskAgain, requestAccess, manageLimited, disk, refreshDisk, scanning, progress, result, scan, cancelScan, cleaning, startClean, startConvert, completeUnlock, isPro, freeLeft, tempSize, pending, dismissPending, openPhotos, reminders, setReminders, lifetimeFreed, lifetimeItems, lastFreed, cachedSummary, streakShown, newClutter],
+    [ready, onboarded, finishOnboarding, paywallPending, clearPaywallPending, access, canAskAgain, requestAccess, manageLimited, disk, refreshDisk, scanning, progress, result, scan, cancelScan, cleaning, startClean, startConvert, completeUnlock, isPro, freeLeft, tempSize, pending, dismissPending, openPhotos, reminders, setReminders, lifetimeFreed, lifetimeItems, lastFreed, cachedSummary, streakShown, newClutter, duplicateContactsCount],
   );
   return <StoreCtx.Provider value={value}>{children}</StoreCtx.Provider>;
 }

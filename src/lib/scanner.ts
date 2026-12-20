@@ -2,7 +2,13 @@ import * as MediaLibrary from 'expo-media-library/legacy';
 import { File } from 'expo-file-system';
 import { findDuplicates, timeClusters } from './dupPipeline';
 import { HashCache } from './hashCache';
-import { shouldContinueLibraryPage } from './scan-session';
+import {
+  CategoryLiveStats,
+  computeOverallPct,
+  emptyLiveStats,
+  ScanProgress,
+  shouldContinueLibraryPage,
+} from './scan-session';
 import { makeThumbnailHasher } from './thumbnailHasher';
 import { isScreenshotDemo, screenshotDemoScanResult } from './screenshot-demo';
 
@@ -36,13 +42,17 @@ export type ScanResult = {
   stats?: { candidates: number; hashed: number; cacheHits: number };
 };
 
-export type Progress = { phase: 'reading' | 'measuring' | 'comparing'; done: number; total: number };
+export type Progress = ScanProgress;
 
 export const LARGE_VIDEO_BYTES = 100 * 1e6;
 
 const PAGE = 400;
 const MAX_ASSETS = 60000;
-const MAX_MEASURE = 4000;
+const MAX_MEASURE_DUPS = 2500;
+const MAX_MEASURE_SHOTS = 1500;
+const MAX_MEASURE_VIDEOS = 1000;
+const MAX_MEASURE_LIVE = 1000;
+const PROGRESS_THROTTLE_MS = 220;
 
 const toItem = (a: MediaLibrary.Asset): Item => ({
   id: a.id,
@@ -76,14 +86,16 @@ async function measure(a: Item): Promise<void> {
 }
 
 /** Bounded concurrency (8 in flight), yielding to the UI thread every few batches. */
-async function measureAll(items: Item[], onTick: () => void, signal: { cancelled: boolean }) {
+async function measureAll(items: Item[], onTick: (item: Item) => void, signal: { cancelled: boolean }) {
   let i = 0;
   let sinceYield = 0;
   const worker = async () => {
     while (i < items.length && !signal.cancelled) {
-      await measure(items[i++]);
-      onTick();
-      if (++sinceYield >= 32) {
+      const item = items[i++];
+      await measure(item);
+      if (signal.cancelled) return;
+      onTick(item);
+      if (++sinceYield >= 24) {
         sinceYield = 0;
         await yieldToUi();
       }
@@ -100,21 +112,55 @@ export async function scanLibrary(
   /** Streams a usable (partial) result as each stage finishes, so Home fills in live instead of waiting. */
   onPartial: (r: ScanResult) => void = () => {},
 ): Promise<ScanResult> {
+  let lastPct = 0;
+  let lastEmitAt = 0;
+  const live: CategoryLiveStats = emptyLiveStats();
+
+  const emit = (phase: Progress['phase'], done: number, total: number, force = false) => {
+    if (signal.cancelled) return;
+    const now = Date.now();
+    if (!force && now - lastEmitAt < PROGRESS_THROTTLE_MS) return;
+    lastEmitAt = now;
+    lastPct = computeOverallPct(phase, done, total, lastPct);
+    onProgress({
+      phase,
+      done,
+      total,
+      overallPct: lastPct,
+      live: { ...live },
+    });
+  };
+
   if (isScreenshotDemo()) {
     const total = 48;
     for (let n = 1; n <= total; n += 1) {
       if (signal.cancelled) break;
-      onProgress({ phase: n <= 32 ? 'reading' : 'measuring', done: n, total });
+      const phase = n <= 24 ? 'reading' : n <= 38 ? 'measuring' : 'comparing';
+      live.photos = Math.round((n / total) * 320);
+      live.videos = Math.round((n / total) * 28);
+      live.screenshots = Math.round((n / total) * 42);
+      live.duplicates = Math.round((n / total) * 36);
+      live.largeVideos = Math.round((n / total) * 6);
+      const pct = Math.round((n / total) * 100);
+      live.photosPct = pct;
+      live.videosPct = pct;
+      live.screenshotsPct = pct;
+      live.duplicatesPct = pct;
+      emit(phase, n, total, true);
       await new Promise((r) => setTimeout(r, 8));
     }
     return screenshotDemoScanResult();
   }
+
   const photos: MediaLibrary.Asset[] = [];
   const videos: MediaLibrary.Asset[] = [];
+  let screenshotCount = 0;
 
   let after: string | undefined;
   let total = 0;
   let read = 0;
+  emit('reading', 0, 0, true);
+
   for (;;) {
     if (signal.cancelled) break;
     const page = await MediaLibrary.getAssetsAsync({
@@ -124,10 +170,29 @@ export async function scanLibrary(
       sortBy: [[MediaLibrary.SortBy.creationTime, false]],
     });
     if (signal.cancelled) break;
-    total = page.totalCount;
-    for (const a of page.assets) (a.mediaType === 'video' ? videos : photos).push(a);
+    total = Math.max(total, page.totalCount);
+    for (const a of page.assets) {
+      if (a.mediaType === 'video') {
+        videos.push(a);
+      } else {
+        photos.push(a);
+        if (isScreenshot(a)) screenshotCount++;
+      }
+    }
     read += page.assets.length;
-    onProgress({ phase: 'reading', done: read, total });
+
+    const readRatio = total > 0 ? Math.min(1, read / total) : 1;
+    live.photos = photos.length;
+    live.videos = videos.length;
+    live.screenshots = screenshotCount;
+    live.photosPct = Math.round(readRatio * 45);
+    live.videosPct = Math.round(readRatio * 45);
+    live.screenshotsPct = Math.round(readRatio * 55);
+    live.duplicatesPct = Math.round(readRatio * 20);
+    emit('reading', read, Math.max(total, read));
+
+    // Guard against iOS/Android cursor stall or empty final page.
+    if (page.assets.length === 0 || (page.endCursor && page.endCursor === after)) break;
     if (!shouldContinueLibraryPage(signal, page.hasNextPage, read, MAX_ASSETS)) break;
     after = page.endCursor;
   }
@@ -144,9 +209,29 @@ export async function scanLibrary(
     };
   }
 
+  // Reading phase complete (force monotonic floor at 40%).
+  live.photos = photos.length;
+  live.videos = videos.length;
+  live.screenshots = screenshotCount;
+  live.photosPct = Math.max(live.photosPct, 45);
+  live.videosPct = Math.max(live.videosPct, 45);
+  live.screenshotsPct = Math.max(live.screenshotsPct, 55);
+  live.duplicatesPct = Math.max(live.duplicatesPct, 20);
+  emit('reading', Math.max(total, read), Math.max(total, read), true);
+
   const screenshots = photos.filter(isScreenshot).map(toItem);
   const liveItems = photos.filter(isLive).map(toItem);
   const videoItems = videos.map(toItem).filter((v) => v.duration >= 3);
+
+  // Pass 1a, metadata only: same dimensions inside one capture-time cluster.
+  const dupAssets = timeClusters(photos.filter((a) => !isScreenshot(a)));
+  const dupItems = new Map<string, Item>();
+  let candidateExtras = 0;
+  for (const list of dupAssets) {
+    candidateExtras += Math.max(0, list.length - 1);
+    for (const a of list) dupItems.set(a.id, toItem(a));
+  }
+  live.duplicates = candidateExtras;
 
   const stream = (extra: Partial<ScanResult>) =>
     onPartial({
@@ -163,32 +248,82 @@ export async function scanLibrary(
   // Stage 1 (instant): counts, screenshots and Live Photos are known from metadata alone.
   stream({});
 
-  // Pass 1a, metadata only: same dimensions inside one capture-time cluster. Only these files get measured/hashed.
-  const dupAssets = timeClusters(photos.filter((a) => !isScreenshot(a)));
-  const dupItems = new Map<string, Item>();
-  for (const list of dupAssets) for (const a of list) dupItems.set(a.id, toItem(a));
+  // Measure sizes for everything we might show (bounded so 30k+ libraries finish smoothly).
+  const dupMeasureList = [...dupItems.values()].slice(0, MAX_MEASURE_DUPS);
+  const shotMeasureList = screenshots.slice(0, MAX_MEASURE_SHOTS);
+  const videoMeasureList = [...videoItems].sort((a, b) => b.duration - a.duration).slice(0, MAX_MEASURE_VIDEOS);
+  const liveMeasureList = liveItems.slice(0, MAX_MEASURE_LIVE);
+  const toMeasure = [...dupMeasureList, ...shotMeasureList, ...videoMeasureList, ...liveMeasureList];
 
-  // Measure sizes for everything we might show (bounded).
-  const toMeasure = [...dupItems.values(), ...screenshots.slice(0, MAX_MEASURE), ...videoItems, ...liveItems.slice(0, MAX_MEASURE)];
+  const shotIds = new Set(shotMeasureList.map((i) => i.id));
   let measured = 0;
-  onProgress({ phase: 'measuring', done: 0, total: toMeasure.length });
-  await measureAll(toMeasure, () => onProgress({ phase: 'measuring', done: ++measured, total: toMeasure.length }), signal);
+  let largeVideosFound = 0;
+  let reclaimSoFar = 0;
+
+  emit('measuring', 0, toMeasure.length, true);
+  await measureAll(
+    toMeasure,
+    (item) => {
+      measured++;
+      if (item.isVideo && item.size >= LARGE_VIDEO_BYTES) {
+        largeVideosFound++;
+        reclaimSoFar += item.size;
+      } else if (shotIds.has(item.id) && item.size > 0) {
+        reclaimSoFar += item.size;
+      }
+      const mRatio = toMeasure.length > 0 ? measured / toMeasure.length : 1;
+      live.largeVideos = largeVideosFound;
+      live.reclaimBytes = reclaimSoFar;
+      live.videosPct = 45 + Math.round(mRatio * 55);
+      live.screenshotsPct = 55 + Math.round(mRatio * 45);
+      live.photosPct = 45 + Math.round(mRatio * 30);
+      live.duplicatesPct = 20 + Math.round(mRatio * 30);
+      emit('measuring', measured, toMeasure.length);
+    },
+    signal,
+  );
+
+  if (signal.cancelled) {
+    return {
+      scannedAt: Date.now(),
+      photoCount: photos.length,
+      videoCount: videos.length,
+      duplicates: [],
+      screenshots: [],
+      largeVideos: [],
+      livePhotos: [],
+    };
+  }
+
   const largeVideos = () => videoItems.filter((v) => v.size >= LARGE_VIDEO_BYTES).sort((a, b) => b.size - a.size);
+  const lv = largeVideos();
+  live.largeVideos = lv.length;
+  live.videosPct = 100;
+  live.screenshotsPct = 100;
+  live.photosPct = Math.max(live.photosPct, 75);
+  live.duplicatesPct = Math.max(live.duplicatesPct, 50);
+  emit('measuring', toMeasure.length, toMeasure.length, true);
+
   // Stage 2: sizes known, so large videos and reclaimable bytes are real.
-  if (!signal.cancelled) stream({ largeVideos: largeVideos(), screenshots: [...screenshots].sort((a, b) => b.size - a.size) });
+  stream({ largeVideos: lv, screenshots: [...screenshots].sort((a, b) => b.size - a.size) });
 
   // Pass 1b (size band) + Pass 2 (perceptual hash of downscaled thumbnails, candidate groups only, cached by asset id).
   const cache = new HashCache();
   await cache.load();
   const hasher = makeThumbnailHasher(async (c) => c.uri ?? null);
-  const candidates = [...dupItems.values()].map((i) => ({ ...i, uri: i.localUri }));
-  onProgress({ phase: 'comparing', done: 0, total: candidates.length });
+  const candidates = dupMeasureList.map((i) => ({ ...i, uri: i.localUri }));
+  emit('comparing', 0, candidates.length, true);
   const { groups, stats } = await findDuplicates(candidates, {
     hasher,
     cache,
     yieldFn: yieldToUi,
     shouldStop: () => signal.cancelled,
-    onProgress: (done, total) => onProgress({ phase: 'comparing', done, total }),
+    onProgress: (done, cTotal) => {
+      const cRatio = cTotal > 0 ? done / cTotal : 1;
+      live.duplicatesPct = 50 + Math.round(cRatio * 50);
+      live.photosPct = 75 + Math.round(cRatio * 25);
+      emit('comparing', done, cTotal);
+    },
   });
   await cache.flush();
 
@@ -198,13 +333,21 @@ export async function scanLibrary(
   }));
   duplicates.sort((a, b) => b.items[0].creationTime - a.items[0].creationTime);
 
+  live.duplicates = dupExtraCount(duplicates);
+  live.duplicatesPct = 100;
+  live.photosPct = 100;
+  live.videosPct = 100;
+  live.screenshotsPct = 100;
+  live.reclaimBytes = Math.max(live.reclaimBytes, dupReclaimable(duplicates) + sum(lv));
+  emit('comparing', candidates.length, candidates.length, true);
+
   return {
     scannedAt: Date.now(),
     photoCount: photos.length,
     videoCount: videos.length,
     duplicates,
     screenshots: screenshots.sort((a, b) => b.size - a.size),
-    largeVideos: largeVideos(),
+    largeVideos: lv,
     livePhotos: liveItems.sort((a, b) => b.size - a.size),
     stats: { candidates: stats.candidates, hashed: stats.hashed, cacheHits: stats.cacheHits },
   };

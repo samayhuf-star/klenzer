@@ -27,16 +27,13 @@ import { track } from '../lib/analytics';
 import { formatBytes, formatGB } from '../lib/format';
 import { smartCleanGate } from '../lib/paywallTrigger';
 import { adsSuppressed, hasProFeatures } from '../lib/platformAccess';
-import { AI_SUBTITLE, CONTACT_SUBTITLE, DockId, homeCounts, homeDashboard, photoSubtitle, videoSubtitle } from '../lib/home-dashboard';
+import { aiSubtitle, contactSubtitle, DockId, homeCounts, homeDashboard, liveCountLabel, photoSubtitle, videoSubtitle } from '../lib/home-dashboard';
 import { KINDS, kindTone } from '../lib/kinds';
 import { reclaimableBytes } from '../lib/reclaim';
 import { dupExtraCount, dupExtras, sum } from '../lib/scanner';
 import { useStore } from '../lib/store';
 import { usedRatio } from '../lib/storage';
 import { fonts, MAX_FONT_SCALE, MIN_TARGET, radius, useElevation, useReduceMotion, useTheme } from '../theme';
-
-/** One automatic deep scan per app launch. */
-let autoScanned = false;
 
 export default function Home() {
   const insets = useSafeAreaInsets();
@@ -48,7 +45,7 @@ export default function Home() {
   const {
     disk, access, canAskAgain, requestAccess, openSettings, manageLimited, scanning, progress, result, scan, cancelScan,
     lifetimeFreed, lifetimeItems, refreshDisk, tempSize, startClean, pending, dismissPending, openPhotos, isPro,
-    cachedSummary, streak, newClutter, freeLeft, ready,
+    cachedSummary, streak, newClutter, freeLeft, ready, duplicateContactsCount,
   } = useStore();
   const chrome = homeDashboard(scanning);
   const { action } = useLocalSearchParams<{ action?: string }>();
@@ -60,13 +57,6 @@ export default function Home() {
       return () => clearInterval(t);
     }, [refreshDisk]),
   );
-
-  // Progressive scan: Home paints instantly (cached counts), then one deep scan per launch streams live updates in.
-  useEffect(() => {
-    if (!ready || autoScanned || scanning || result || (access !== 'granted' && access !== 'limited')) return;
-    autoScanned = true;
-    void scan();
-  }, [ready, access, scanning, result, scan]);
 
   const ratio = usedRatio(disk.used, disk.total);
   const usedPct = disk.total ? Math.round(ratio * 100) : 0;
@@ -82,7 +72,8 @@ export default function Home() {
     reclaimBytes: reclaim,
   });
   const denied = access === 'denied';
-  const pct = progress && progress.total ? Math.round((progress.done / progress.total) * 100) : 0;
+  const liveStats = scanning && progress ? progress.live : null;
+  const pct = progress ? progress.overallPct : 0;
   const phase = progress?.phase === 'comparing' ? 'Comparing look-alikes' : progress?.phase === 'measuring' ? 'Measuring file sizes' : 'Reading your library';
   // At large Dynamic Type sizes the ring and rows no longer fit side by side, so they stack.
   const isStacked = fontScale > 1.3 || width < 340;
@@ -141,6 +132,14 @@ export default function Home() {
   }, [action, ready, access]);
 
   const openReview = (kind: string) => {
+    if (scanning) {
+      if (result && ((kind === 'screenshots' && result.screenshots.length > 0) || (kind === 'videos' && result.largeVideos.length > 0))) {
+        router.push({ pathname: '/review/[kind]', params: { kind } });
+        return;
+      }
+      Alert.alert('Scan in progress', 'Your library is still scanning. Results will be ready as soon as it finishes.');
+      return;
+    }
     if (!result || result.partial) {
       void scan();
       return;
@@ -219,8 +218,8 @@ export default function Home() {
                 tone={dup.tone}
                 soft={dup.soft}
                 label="Duplicate Photos"
-                count={counts.scanned ? counts.duplicatePhotos.toLocaleString('en-US') : '--'}
-                spoken={counts.scanned ? `${counts.duplicatePhotos} items` : 'not scanned yet'}
+                count={liveCountLabel(liveStats ? liveStats.duplicates : counts.duplicatePhotos, liveStats?.duplicatesPct ?? 0, scanning, counts.scanned)}
+                spoken={scanning && liveStats ? `${liveStats.duplicates} found, ${liveStats.duplicatesPct} percent` : counts.scanned ? `${counts.duplicatePhotos} items` : 'not scanned yet'}
                 onPress={() => openReview('duplicates')}
               />
               <SummaryRow
@@ -230,8 +229,8 @@ export default function Home() {
                 tone={vid.tone}
                 soft={vid.soft}
                 label="Large Videos"
-                count={counts.scanned ? counts.largeVideos.toLocaleString('en-US') : '--'}
-                spoken={counts.scanned ? `${counts.largeVideos} items` : 'not scanned yet'}
+                count={liveCountLabel(liveStats ? liveStats.largeVideos : counts.largeVideos, liveStats?.videosPct ?? 0, scanning, counts.scanned)}
+                spoken={scanning && liveStats ? `${liveStats.largeVideos} found, ${liveStats.videosPct} percent` : counts.scanned ? `${counts.largeVideos} items` : 'not scanned yet'}
                 onPress={() => openReview('videos')}
               />
               <SummaryRow
@@ -241,8 +240,14 @@ export default function Home() {
                 tone={shot.tone}
                 soft={shot.soft}
                 label="Duplicate Contacts"
-                count="--"
-                spoken="coming soon"
+                count={
+                  liveStats && liveStats.contactsPct > 0 && liveStats.contactsPct < 100
+                    ? `${liveStats.duplicateContacts.toLocaleString('en-US')} · ${liveStats.contactsPct}%`
+                    : duplicateContactsCount !== null
+                      ? duplicateContactsCount.toLocaleString('en-US')
+                      : 'Scan'
+                }
+                spoken={duplicateContactsCount !== null ? `${duplicateContactsCount} duplicate contacts` : 'tap to scan contacts'}
                 onPress={() => router.push('/contacts')}
               />
             </View>
@@ -280,8 +285,28 @@ export default function Home() {
                   <LinearGradient colors={colors.ring} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={[styles.barFill, { width: `${Math.max(4, pct)}%` }]} />
                 </View>
                 <Text style={[styles.note, { color: colors.text2 }]}>
-                  {progress?.done.toLocaleString()} of {progress?.total.toLocaleString()} items. Results appear below as they are found. Scanning stays free and deletes nothing.
+                  {(progress?.done ?? 0).toLocaleString()} of {(progress?.total ?? 0).toLocaleString()} items. Scanning continues smoothly if you switch tabs.
                 </Text>
+                {liveStats && (
+                  <View style={styles.liveGrid}>
+                    <View style={[styles.liveChip, { backgroundColor: colors.row, borderColor: colors.cardBorder }]}>
+                      <Text style={[styles.liveLabel, { color: colors.text2 }]}>Photos</Text>
+                      <Text style={[styles.liveVal, { color: colors.text }]}>{liveStats.photos.toLocaleString()} · {liveStats.photosPct}%</Text>
+                    </View>
+                    <View style={[styles.liveChip, { backgroundColor: colors.row, borderColor: colors.cardBorder }]}>
+                      <Text style={[styles.liveLabel, { color: colors.text2 }]}>Videos</Text>
+                      <Text style={[styles.liveVal, { color: colors.text }]}>{liveStats.videos.toLocaleString()} · {liveStats.videosPct}%</Text>
+                    </View>
+                    <View style={[styles.liveChip, { backgroundColor: colors.row, borderColor: colors.cardBorder }]}>
+                      <Text style={[styles.liveLabel, { color: colors.text2 }]}>Duplicates</Text>
+                      <Text style={[styles.liveVal, { color: colors.text }]}>{liveStats.duplicates.toLocaleString()} · {liveStats.duplicatesPct}%</Text>
+                    </View>
+                    <View style={[styles.liveChip, { backgroundColor: colors.row, borderColor: colors.cardBorder }]}>
+                      <Text style={[styles.liveLabel, { color: colors.text2 }]}>Screenshots</Text>
+                      <Text style={[styles.liveVal, { color: colors.text }]}>{liveStats.screenshots.toLocaleString()} · {liveStats.screenshotsPct}%</Text>
+                    </View>
+                  </View>
+                )}
                 <Button variant="ghost" label="Cancel scan" onPress={cancelScan} />
               </Card>
             </Animated.View>
@@ -320,7 +345,8 @@ export default function Home() {
                   tone={dup.tone}
                   soft={dup.soft}
                   title="Photo Cleanup"
-                  subtitle={photoSubtitle(counts)}
+                  subtitle={photoSubtitle(counts, liveStats)}
+                  badge={liveStats ? `${liveStats.photosPct}%` : undefined}
                   hint="Review duplicate and similar photos"
                   onPress={() => openReview('duplicates')}
                 />
@@ -330,7 +356,8 @@ export default function Home() {
                   tone={vid.tone}
                   soft={vid.soft}
                   title="Video Cleanup"
-                  subtitle={videoSubtitle(counts, sum(result?.largeVideos ?? []))}
+                  subtitle={videoSubtitle(counts, sum(result?.largeVideos ?? []), liveStats)}
+                  badge={liveStats ? `${liveStats.videosPct}%` : undefined}
                   hint="Review large videos, biggest first"
                   onPress={() => openReview('videos')}
                 />
@@ -342,7 +369,8 @@ export default function Home() {
                   tone={colors.success}
                   soft={colors.successSoft}
                   title="Contact Cleanup"
-                  subtitle={CONTACT_SUBTITLE}
+                  subtitle={contactSubtitle(duplicateContactsCount, liveStats)}
+                  badge={liveStats && liveStats.contactsPct > 0 && liveStats.contactsPct < 100 ? `${liveStats.contactsPct}%` : undefined}
                   hint="Opens contact cleanup"
                   onPress={() => router.push('/contacts')}
                 />
@@ -352,8 +380,8 @@ export default function Home() {
                   tone={colors.violet}
                   soft={colors.violetSoft}
                   title="AI Cleanup"
-                  subtitle={AI_SUBTITLE}
-                  badge="+ AI"
+                  subtitle={aiSubtitle(counts, liveStats)}
+                  badge={liveStats ? `${liveStats.screenshotsPct}%` : '+ AI'}
                   hint="Runs Smart Cleaning on this device"
                   onPress={smartClean}
                 />
@@ -469,6 +497,10 @@ const styles = StyleSheet.create({
   bar: { height: 10, borderRadius: 5, overflow: 'hidden', alignSelf: 'stretch' },
   barFill: { height: '100%', borderRadius: 5 },
   note: { fontFamily: fonts.body, fontSize: 13.5, lineHeight: 19, textAlign: 'center' },
+  liveGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignSelf: 'stretch', marginTop: 4 },
+  liveChip: { width: '48%', flexGrow: 1, borderRadius: radius.md - 4, borderWidth: 1, paddingVertical: 8, paddingHorizontal: 10, gap: 2 },
+  liveLabel: { fontFamily: fonts.medium, fontSize: 11.5 },
+  liveVal: { fontFamily: fonts.bold, fontSize: 13.5, fontVariant: ['tabular-nums'] },
   section: { fontFamily: fonts.bold, fontSize: 19, marginTop: 4 },
   more: { flexDirection: 'row', alignItems: 'center', gap: 12, borderRadius: radius.lg, borderWidth: 1, padding: 12, minHeight: 64 },
   moreIcon: { width: 42, height: 42, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },

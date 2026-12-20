@@ -24,7 +24,9 @@
           "UIInterfaceOrientationLandscapeLeft",
           "UIInterfaceOrientationLandscapeRight"
         ],
-        "NSSupportsLiveActivities": true
+        "NSSupportsLiveActivities": true,
+        "NSFaceIDUsageDescription": "Klenzer uses Face ID to lock and unlock your private Secret Vault on this device.",
+        "NSContactsUsageDescription": "Klenzer reads your contacts on this device to find and merge duplicate contacts only after you confirm. Nothing is uploaded."
       },
       "privacyManifests": {
         "NSPrivacyAccessedAPITypes": [
@@ -215,6 +217,25 @@
       ],
       "expo-audio",
       "@react-native-firebase/crashlytics",
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Klenzer uses Face ID to lock and unlock your private Secret Vault on this device."
+        }
+      ],
+      [
+        "expo-contacts",
+        {
+          "contactsPermission": "Klenzer reads your contacts on this device to find and merge duplicate contacts only after you confirm. Nothing is uploaded."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Klenzer lets you choose photos and videos to hide inside your private on-device Secret Vault."
+        }
+      ],
+      "expo-secure-store",
       "./plugins/withKlenzerWidgets"
     ],
     "experiments": {
