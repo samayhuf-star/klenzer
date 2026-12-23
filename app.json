@@ -215,7 +215,14 @@
           "userTrackingPermission": "Klenzer uses this to show relevant ads to free users. Pro subscribers do not see ads."
         }
       ],
-      "expo-audio",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": false,
+          "enableBackgroundPlayback": false,
+          "enableBackgroundRecording": false
+        }
+      ],
       "@react-native-firebase/crashlytics",
       [
         "expo-local-authentication",
