@@ -1,21 +1,15 @@
-import { APP_STORE_URL, buildShareAppPayload, getShareAppUrl, PLAY_STORE_URL } from './shareApp';
+import { buildShareAppPayload } from './shareApp';
+import * as ios from './storeText';
+import * as android from './storeText.android';
 
 describe('Share AI Klenzer helper', () => {
-  it('returns the iOS App Store URL on iOS and Play Store URL on Android', () => {
-    expect(getShareAppUrl('ios')).toBe(APP_STORE_URL);
-    expect(getShareAppUrl('ios')).toBe('https://apps.apple.com/app/id6820685404');
-    expect(getShareAppUrl('android')).toBe(PLAY_STORE_URL);
-    expect(getShareAppUrl('android')).toBe('https://play.google.com/store/apps/details?id=com.krosz.klenzer');
+  it('shares the link of the store this build came from', () => {
+    expect(buildShareAppPayload().url).toBe('https://apps.apple.com/app/id6820685404');
+    expect(buildShareAppPayload().message).toContain(ios.SHARE_URL);
+    expect(buildShareAppPayload(android.SHARE_URL).url).toBe('https://play.google.com/store/apps/details?id=com.krosz.klenzer');
   });
-
-  it('builds a clean share payload with the platform URL', () => {
-    const ios = buildShareAppPayload('ios');
-    expect(ios.title).toBe('AI Klenzer');
-    expect(ios.message).toContain(APP_STORE_URL);
-    expect(ios.url).toBe(APP_STORE_URL);
-
-    const android = buildShareAppPayload('android');
-    expect(android.message).toContain(PLAY_STORE_URL);
-    expect(android.url).toBe(PLAY_STORE_URL);
+  it('keeps both platform files in step, and the iPhone one free of any other store', () => {
+    expect(Object.keys(android).sort()).toEqual(Object.keys(ios).sort());
+    expect(Object.values(ios).join(' ')).not.toMatch(/android|google|play/i);
   });
 });

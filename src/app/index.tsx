@@ -46,7 +46,7 @@ export default function Home() {
   const heroElevation = useElevation('raised');
   const {
     disk, access, canAskAgain, requestAccess, openSettings, manageLimited, scanning, progress, result, scan, cancelScan,
-    lifetimeFreed, lifetimeItems, refreshDisk, tempSize, startClean, pending, dismissPending, openPhotos, isPro,
+    lifetimeFreed, lifetimeItems, refreshDisk, tempSize, startClean, pending, dismissPending, isPro,
     cachedSummary, streak, newClutter, freeLeft, ready, duplicateContactsCount,
   } = useStore();
   const chrome = homeDashboard(scanning);
@@ -356,8 +356,8 @@ export default function Home() {
               icon="trash-bin"
               tone="warning"
               title={`${formatBytes(pending.bytes)} still in Recently Deleted`}
-              body="iPhone only frees this space once Recently Deleted is emptied, and apps cannot do that for you. Tap below, unlock with Face ID, then Select, then Delete All.">
-              <Button variant="light" label="Open Recently Deleted" onPress={openPhotos} />
+              body="iPhone only frees this space once Recently Deleted is emptied, and apps cannot do that for you. Tap below and we will show you exactly where it is.">
+              <Button variant="light" label="Show me where" onPress={() => router.push('/recently-deleted')} />
               <Button variant="ghost" label="I emptied it" onPress={dismissPending} />
             </Notice>
           )}

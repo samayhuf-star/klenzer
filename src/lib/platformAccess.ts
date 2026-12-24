@@ -11,9 +11,12 @@
  */
 export type OS = string;
 
+/** Platforms where Pro features follow the store entitlement. */
+const PAYWALLED: readonly OS[] = ['ios', 'web'];
+
 /** True when this platform unlocks every feature for free (Android). */
 export function isFreeWithAdsPlatform(os: OS): boolean {
-  return os === 'android';
+  return !PAYWALLED.includes(os);
 }
 
 /** Whether Pro features (unlimited cleanups, no daily limit) are available. */

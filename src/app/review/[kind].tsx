@@ -17,6 +17,7 @@ import { dupExtras, Item } from '../../lib/scanner';
 import { showRewardedForConvert } from '../../lib/ads';
 import { hasProFeatures } from '../../lib/platformAccess';
 import { useStore } from '../../lib/store';
+import { DELETE_CONFIRM_NOTE } from '../../lib/storeText';
 import { fonts, MIN_TARGET, radius, useTheme } from '../../theme';
 import type { ThemePalette } from '../../theme';
 
@@ -200,9 +201,7 @@ export default function Review() {
           onPress={doDelete}
         />
         <Text style={styles.barNote}>
-          {Platform.OS === 'ios'
-            ? 'Your iPhone asks you to confirm. Nothing is deleted until you agree.'
-            : 'Android asks you to confirm. Deleted items cannot be restored by Klenzer.'}
+          {DELETE_CONFIRM_NOTE}
         </Text>
       </View>
     </Screen>

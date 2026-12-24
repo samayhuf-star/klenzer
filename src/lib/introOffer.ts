@@ -49,7 +49,7 @@ export function freeTrialDays(product: ProductLike | null | undefined): number |
 export function advertisedTrialDays(product: ProductLike | null | undefined, eligible: boolean | undefined): number | null {
   const days = freeTrialDays(product);
   if (days === null) return null;
-  // `undefined` means the eligibility check did not run (Android, or StoreKit unavailable): Google Play
+  // `undefined` means the eligibility check did not run (StoreKit unavailable, or another store): that store
   // already filters offers per user, so a present offer is trustworthy; on iOS the caller always passes a boolean.
   return eligible === false ? null : days;
 }

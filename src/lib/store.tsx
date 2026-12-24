@@ -35,7 +35,7 @@ import { reclaimableBytes } from './reclaim';
 import { idleScanUi, isScanLocked, reduceScanUi, releaseScanLock, ScanUi, shouldKeepScanResult, tryAcquireScanLock } from './scan-session';
 import { deleteItems, Item, Progress, ScanResult, scanLibrary } from './scanner';
 import { clearTemp, tempBytes } from './temp';
-import { disableReminders, enableReminders, permissionState, remindersPref, scheduleReminders } from './reminders';
+import { disableReminders, enableReminders, permissionState, remindersPref, scheduleReminders, showPhotosHint } from './reminders';
 import { duplicateContactsExtraCount, getContactsPermissionStatus, scanDuplicateContacts } from './contacts';
 
 type Access = 'unknown' | 'granted' | 'limited' | 'denied';
@@ -156,7 +156,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const signal = useRef({ cancelled: false });
   const allowanceRef = useRef<Allowance | null>(null);
   const isProRef = useRef(false);
-  // Feature gates use hasProFeatures (always true on Android, where the app is free with ads).
+  // Feature gates use hasProFeatures (always true where the app is free with ads).
   const proFeaturesRef = useRef(hasProFeatures(false, Platform.OS));
   const afterUnlock = useRef<CleanPlan | null>(null);
   const afterUnlockConvert = useRef<{ items: Item[]; videoBytes: number } | null>(null);
@@ -229,7 +229,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     let alive = true;
     (async () => {
       try {
-        // Android is free with ads: skip the store connection entirely and start ads right away.
+        // Without purchase UI: skip the store connection entirely and start ads right away.
         if (!purchaseUiEnabled(Platform.OS)) {
           void initAds(false);
           void preloadInterstitial(false);
@@ -336,6 +336,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const kick = () => {
       refreshDisk();
+      // Picks up a renewal, refund, expiry or approved payment that happened while the app was away.
+      void refreshEntitlements().then(setIsPro);
       setDayTick((n) => n + 1);
     };
     const t = setTimeout(kick, 0);
@@ -414,6 +416,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       Linking.openURL('content://media/internal/images/media').catch(() => Linking.openSettings());
       return;
     }
+    // The steps also appear as a banner on top of Photos, for when iOS stops at the wrong screen.
+    await showPhotosHint();
     for (const url of [RECENTLY_DELETED_URL, 'photos-redirect://']) {
       try {
         await Linking.openURL(url);

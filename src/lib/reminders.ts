@@ -4,6 +4,7 @@ import { Platform } from 'react-native';
 import { formatBytes } from './format';
 import { track } from './analytics';
 import { disablePush, enablePush, syncPush } from './push';
+import { recentlyDeletedGuide } from './photosGuide';
 import { planReminders, ReminderSpec } from './reminderPlan';
 
 /**
@@ -70,6 +71,18 @@ export async function scheduleReminders(opts: ReminderContext = {}): Promise<voi
         trigger: toTrigger(spec, channelId),
       });
     }
+  } catch {}
+}
+
+/** A banner that slides in over Photos a moment after Klenzer opens it. Only if notifications are already allowed; never asks. */
+export async function showPhotosHint(): Promise<void> {
+  try {
+    if ((await permissionState()) !== 'granted') return;
+    const { hint } = recentlyDeletedGuide(Platform.Version);
+    await Notifications.scheduleNotificationAsync({
+      content: { title: hint.title, body: hint.body, data: { kind: 'photos_hint', source: 'klenzer_local' } },
+      trigger: { type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL, seconds: 2 },
+    });
   } catch {}
 }
 

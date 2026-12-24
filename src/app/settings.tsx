@@ -57,7 +57,7 @@ export default function Settings() {
 
   const doShare = async () => {
     try {
-      const payload = buildShareAppPayload(Platform.OS);
+      const payload = buildShareAppPayload();
       await Share.share(
         Platform.OS === 'ios'
           ? { title: payload.title, message: payload.message, url: payload.url }

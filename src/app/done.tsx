@@ -21,7 +21,7 @@ const IOS = Platform.OS === 'ios';
 export default function Done() {
   const { colors } = useTheme();
   const reduce = useReduceMotion();
-  const { lastFreed, lifetimeFreed, pending, openPhotos, reminders, setReminders, isPro } = useStore();
+  const { lastFreed, lifetimeFreed, pending, reminders, setReminders, isPro } = useStore();
   const [asked, setAsked] = useState(false);
   const insets = useSafeAreaInsets();
   const converting = lastFreed?.action === 'convert';
@@ -96,7 +96,7 @@ export default function Done() {
             </View>
           </View>
         )}
-        {IOS && pending && <Button label="Open Recently Deleted" onPress={openPhotos} />}
+        {IOS && pending && <Button label="Empty Recently Deleted" onPress={() => router.push('/recently-deleted')} />}
         <Button variant="light" label="Done" onPress={() => router.replace('/')} />
       </View>
       </ContentContainer>

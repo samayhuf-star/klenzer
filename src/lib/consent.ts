@@ -1,5 +1,4 @@
 import { Platform } from 'react-native';
-import { ADMOB_APP_IDS } from '../../admob.config';
 
 let consentReady = false;
 let consentPromise: Promise<boolean> | null = null;
@@ -11,7 +10,7 @@ let consentPromise: Promise<boolean> | null = null;
 export async function prepareAdsConsent(): Promise<boolean> {
   if (consentPromise) return consentPromise;
   consentPromise = (async () => {
-    if (Platform.OS !== 'ios' && Platform.OS !== 'android') return false;
+    if (Platform.OS === 'web') return false;
     try {
       if (Platform.OS === 'ios') {
         // ATT can be unavailable (iPad / Apple Silicon Mac windows, simulators). Never let that block consent or ads init.
@@ -41,7 +40,6 @@ export async function prepareAdsConsent(): Promise<boolean> {
         tagForUnderAgeOfConsent: false,
       });
       await mobileAds().initialize();
-      void ADMOB_APP_IDS;
       return consentReady;
     } catch (e) {
       console.log('[klenzer-consent] ads consent failed', e);

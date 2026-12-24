@@ -1,12 +1,10 @@
-// Fill these in before submitting; both stores require a reachable privacy policy and support contact.
+export { PRIVACY_URL, SUPPORT_URL, TERMS_URL } from './storeText';
+
 export const SUPPORT_EMAIL = 'samayhuf@gmail.com';
-export const PRIVACY_URL = 'https://klenzer.online/privacy/';
-export const TERMS_URL = 'https://klenzer.online/terms/';
-export const SUPPORT_URL = 'https://klenzer.online/support/';
 export const APP_NAME = 'Ai Klenzer - Phone Storage Cleaner';
 export const APP_SHORT_NAME = 'Klenzer';
 
-/** Logical Pro entitlement id (mirrors App Store / Play subscription group naming). */
+/** Logical Pro entitlement id (mirrors the store subscription group). */
 export const PRO_ENTITLEMENT_ID = 'klenzer_pro';
 
 /**

@@ -1,4 +1,3 @@
-import { Platform } from 'react-native';
 import { ADMOB_CAPS_DEFAULT, ADMOB_TEST_UNITS, ADMOB_UNITS } from '../../admob.config';
 import { ensureFirebaseReady } from './firebaseConfig';
 
@@ -22,15 +21,7 @@ export type AdUnitIds = {
 };
 
 const DEFAULT_UNITS = (): AdUnitIds => {
-  const p = Platform.OS === 'ios' ? 'ios' : 'android';
-  const units = defaultUnitMap();
-  return {
-    banner: units.banner[p],
-    interstitial: units.interstitial[p],
-    rewarded: units.rewarded[p],
-    native: units.native[p],
-    appOpen: units.appOpen[p],
-  };
+  return { ...defaultUnitMap() };
 };
 
 let cachedUnits: AdUnitIds | null = null;

@@ -31,6 +31,11 @@ export function displayPrice(price: string | null | undefined): string {
   return trimmed.length ? trimmed : PRICE_FALLBACK;
 }
 
+/** How often a plan is charged. Shown beside the price: Apple wants price and period together (Guideline 3.1.2). */
+export function pricePeriod(kind: string): string {
+  return ({ yearly: 'per year', monthly: 'per month', weekly: 'per week', lifetime: 'one time' } as Record<string, string>)[kind] ?? '';
+}
+
 export function planTitle(kind: string, fallback: string): string {
   if (kind === 'yearly') return 'Yearly';
   return fallback;
@@ -60,7 +65,7 @@ export function trialBadge(plan: { trialDays: number | null }): string | null {
 }
 
 export function trialHint(plan: { trialDays: number | null; hint: string }): string {
-  return plan.trialDays && plan.trialDays > 0 ? `${plan.trialDays} days free, then the store price. Cancel any time.` : plan.hint;
+  return plan.trialDays && plan.trialDays > 0 ? `${plan.trialDays} days free, then the price shown. Cancel any time.` : plan.hint;
 }
 
 export function postScanHeadline(bytesLabel: string): string {

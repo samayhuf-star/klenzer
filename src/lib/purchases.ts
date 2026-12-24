@@ -27,10 +27,12 @@ import {
   type PlansLoad,
 } from './paywallPlans';
 import { defaultPlanKind, PRODUCT_CATALOG, productIds, type PlanKind } from './products';
-import { pickAndroidSubscriptionOfferToken } from './androidOffers';
+import { purchaseFailure, purchaseOutcome, type BuyResult } from './purchaseOutcome';
+import { purchaseRequest } from './purchaseRequest';
+import { MANAGE_SUBSCRIPTIONS_URL, STORE_NAME } from './storeText';
 
 /**
- * Native StoreKit 2 (iOS) and Google Play Billing (Android) via expo-iap.
+ * The platform's own store billing via expo-iap.
  * No third-party purchase SDK.
  */
 const LOG = '[klenzer-purchases]';
@@ -41,10 +43,9 @@ export { defaultPlanKind, PRODUCT_CATALOG };
 export type { Plan, PlansLoad } from './paywallPlans';
 export { getPlansSnapshotSync, subscribePlans };
 
-export type BuyResult = 'purchased' | 'cancelled' | 'pending' | 'error';
+export type { BuyResult };
 export type RestoreResult = 'restored' | 'none' | 'cancelled' | 'error';
 
-const STORE_NAME = Platform.OS === 'ios' ? 'App Store' : 'Google Play';
 export const PLANS_UNAVAILABLE_MESSAGE = `We couldn't reach the ${STORE_NAME} just now. Check your connection, then tap Retry.`;
 
 const entitlementListeners = new Set<(isPro: boolean) => void>();
@@ -75,22 +76,29 @@ export function hasProFromProductIds(ids: readonly string[]): boolean {
   return ids.some((id) => set.has(id.split(':')[0]));
 }
 
-/** Pro when any catalog subscription or lifetime is active. */
+let lastKnownPro = false;
+
+/** Pro when any catalog subscription or lifetime is active. A failed check keeps the last answer, so a payer is never locked out by a glitch. */
 export async function refreshEntitlements(): Promise<boolean> {
-  if (!connected) return false;
+  if (!connected) return lastKnownPro;
   try {
-    const subs = await getActiveSubscriptions(productIds('subs'));
-    if (subs?.some((s) => s.isActive)) return true;
-    const purchases = await getAvailablePurchases();
-    const lifetime = PRODUCT_CATALOG.find((p) => p.kind === 'lifetime');
-    if (lifetime && purchases?.some((p) => p.productId === lifetime.id)) return true;
-    if (hasProFromProductIds(purchases?.map((p) => p.productId) ?? [])) return true;
-    void PRO_ENTITLEMENT_ID;
-    return false;
+    lastKnownPro = await readEntitlements();
   } catch (e) {
     logErr('refreshEntitlements', e);
-    return false;
   }
+  return lastKnownPro;
+}
+
+async function readEntitlements(): Promise<boolean> {
+  const subs = await getActiveSubscriptions(productIds('subs'));
+  if (subs?.some((s) => s.isActive)) return true;
+  // Active items only: an expired or refunded plan must not keep Pro on. A payment awaiting approval does not count either.
+  const purchases = (await getAvailablePurchases({ onlyIncludeActiveItemsIOS: true }))?.filter((p) => p.purchaseState !== 'pending');
+  const lifetime = PRODUCT_CATALOG.find((p) => p.kind === 'lifetime');
+  if (lifetime && purchases?.some((p) => p.productId === lifetime.id)) return true;
+  if (hasProFromProductIds(purchases?.map((p) => p.productId) ?? [])) return true;
+  void PRO_ENTITLEMENT_ID;
+  return false;
 }
 
 const emitPro = async () => {
@@ -106,6 +114,8 @@ async function connect(): Promise<boolean> {
     debug.configured = true;
     if (!purchaseSub) {
       purchaseSub = purchaseUpdatedListener(async (purchase) => {
+        // A payment still waiting for approval must not be finished or unlock anything yet.
+        if (purchase.purchaseState === 'pending') return;
         try {
           await finishTransaction({ purchase, isConsumable: false });
         } catch (e) {
@@ -132,7 +142,9 @@ export async function initIAP(): Promise<boolean> {
   if (isStoreDemo()) return false;
   if (!(await connect())) return false;
   try {
-    if ((await AsyncStorage.getItem(LEGACY_KEY)) !== '1') {
+    // Never on iOS: a store sync there opens the Apple ID sign-in sheet at first launch. StoreKit 2 already knows past
+    // purchases, and Restore Purchases stays available for the rare case it does not.
+    if (Platform.OS !== 'ios' && (await AsyncStorage.getItem(LEGACY_KEY)) !== '1') {
       await restorePurchases();
       await AsyncStorage.setItem(LEGACY_KEY, '1');
     }
@@ -230,11 +242,7 @@ async function resolvePlanForPurchase(plan: Plan): Promise<Plan | null> {
   return refreshed.plans.find((p) => p.id === plan.id) ?? null;
 }
 
-const isCancel = (e: unknown) => {
-  const err = e as { code?: string; message?: string } | null;
-  const code = String(err?.code ?? '');
-  return code.includes('user-cancelled') || code.includes('cancelled') || err?.message?.toLowerCase().includes('cancel');
-};
+const isCancel = (e: unknown) => purchaseFailure(e) === 'cancelled';
 
 export async function buy(plan: Plan, _replaceProductId?: string | null): Promise<BuyResult> {
   if (!(await connect())) return 'error';
@@ -243,29 +251,18 @@ export async function buy(plan: Plan, _replaceProductId?: string | null): Promis
   try {
     const sku = resolved.id;
     const type = resolved.type === 'subs' ? 'subs' : 'in-app';
-    // Android subscriptions need the Play offer token (Billing Library v5+).
-    const offerToken =
-      Platform.OS === 'android' && type === 'subs' ? pickAndroidSubscriptionOfferToken(resolved.product as never) : null;
-    if (type === 'subs') {
-      await requestPurchase({
-        request: {
-          apple: { sku },
-          google: offerToken ? { skus: [sku], subscriptionOffers: [{ sku, offerToken }] } : { skus: [sku] },
-        },
-        type: 'subs',
-      });
-    } else {
-      await requestPurchase({
-        request: { apple: { sku }, google: { skus: [sku] } },
-        type: 'in-app',
-      });
+    const returned = await requestPurchase({ request: purchaseRequest(sku, resolved.product, type), type } as Parameters<typeof requestPurchase>[0]);
+    const outcome = purchaseOutcome(returned as never, sku, await refreshEntitlements());
+    if (outcome === 'purchased') {
+      // Unlock and stop ads right away instead of waiting for the store's own update event.
+      lastKnownPro = true;
+      entitlementListeners.forEach((cb) => cb(true));
     }
-    await refreshEntitlements();
-    return 'purchased';
+    return outcome;
   } catch (e) {
-    if (isCancel(e)) return 'cancelled';
-    logErr('purchase', e);
-    return 'error';
+    const failure = purchaseFailure(e);
+    if (failure === 'error') logErr('purchase', e);
+    return failure;
   }
 }
 
@@ -274,6 +271,7 @@ export async function restore(): Promise<RestoreResult> {
   try {
     await restorePurchases();
     const pro = await refreshEntitlements();
+    entitlementListeners.forEach((cb) => cb(pro));
     return pro ? 'restored' : 'none';
   } catch (e) {
     if (isCancel(e)) return 'cancelled';
@@ -284,11 +282,7 @@ export async function restore(): Promise<RestoreResult> {
 
 export async function manageSubscriptions(): Promise<void> {
   try {
-    const url =
-      Platform.OS === 'ios'
-        ? 'https://apps.apple.com/account/subscriptions'
-        : 'https://play.google.com/store/account/subscriptions';
-    await Linking.openURL(url);
+    await Linking.openURL(MANAGE_SUBSCRIPTIONS_URL);
   } catch (e) {
     logErr('manageSubscriptions', e);
   }

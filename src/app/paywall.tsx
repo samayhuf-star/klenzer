@@ -3,7 +3,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { router, useLocalSearchParams } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Alert, BackHandler, Platform, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Alert, BackHandler, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '../components/AppText';
 import { Button } from '../components/Button';
@@ -17,16 +17,15 @@ import { Screen } from '../components/Screen';
 import { ThemeToggle } from '../components/ThemeToggle';
 import { PRIVACY_URL, TERMS_URL } from '../lib/config';
 import { formatBytes } from '../lib/format';
-import { CONTINUE_CTA, displayPrice, MAYBE_LATER, paywallCanDismiss, paywallCopy, planTitle, plansForPaywall, purchaseCta, trialBadge, trialHint } from '../lib/paywall';
+import { CONTINUE_CTA, displayPrice, MAYBE_LATER, paywallCanDismiss, paywallCopy, planTitle, plansForPaywall, pricePeriod, purchaseCta, trialBadge, trialHint } from '../lib/paywall';
 import { logAnalyticsEvent, track } from '../lib/analytics';
 import { markPaywallOrPurchasePrompt } from '../lib/ads';
 import { buy, getPlansSnapshotSync, loadPlans, prefetchPlansAtLaunch, restore, subscribePlans } from '../lib/purchases';
 import { reclaimableBytes } from '../lib/reclaim';
 import { useStore } from '../lib/store';
+import { STORE_ACCOUNT, STORE_NAME } from '../lib/storeText';
 import { fonts, MAX_FONT_SCALE, MIN_TARGET, radius, useElevation, useTheme } from '../theme';
 
-const STORE = Platform.OS === 'ios' ? 'App Store' : 'Google Play';
-const ACCOUNT = Platform.OS === 'ios' ? 'Apple ID' : 'Google account';
 
 export default function Paywall() {
   const insets = useSafeAreaInsets();
@@ -121,7 +120,7 @@ export default function Paywall() {
       clearPaywallPending();
       completeUnlock();
     } else if (r === 'pending') {
-      Alert.alert('Purchase pending', 'This purchase is waiting for approval. Klenzer will unlock once it is confirmed.');
+      Alert.alert('Purchase pending', 'This purchase is waiting for approval. Klenzer unlocks by itself once it is confirmed.');
     } else if (r === 'error') {
       Alert.alert('Purchase did not go through', 'You have not been charged. Please try again in a moment.');
     }
@@ -137,9 +136,9 @@ export default function Paywall() {
       clearPaywallPending();
       completeUnlock();
     } else if (r === 'none') {
-      Alert.alert('Nothing to restore', `No previous Klenzer purchase was found on this ${ACCOUNT}.`);
+      Alert.alert('Nothing to restore', `No previous Klenzer purchase was found on this ${STORE_ACCOUNT}.`);
     } else if (r === 'error') {
-      Alert.alert('Restore did not finish', `Klenzer could not reach the ${STORE} just now. Please try again in a moment.`);
+      Alert.alert('Restore did not finish', `Klenzer could not reach the ${STORE_NAME} just now. Please try again in a moment.`);
     }
   };
 
@@ -186,7 +185,7 @@ export default function Paywall() {
                 haptic={false}
                 accessibilityRole="button"
                 accessibilityState={{ checked: on }}
-                accessibilityLabel={`${planTitle(plan.kind, plan.title)}, ${displayPrice(plan.price)}${trial ? `, ${trial}` : ''}`}
+                accessibilityLabel={`${planTitle(plan.kind, plan.title)}, ${displayPrice(plan.price)} ${pricePeriod(plan.kind)}${trial ? `, ${trial}` : ''}`}
                 accessibilityHint={on ? 'Selected' : 'Selects this plan'}
                 style={[styles.plan, { backgroundColor: on ? colors.accentSoft : colors.card, borderColor: on ? colors.accent : colors.cardBorder }, elevation, on && { borderWidth: 2 }]}>
                 <View style={{ flex: 1, gap: 3 }}>
@@ -197,13 +196,16 @@ export default function Paywall() {
                   </View>
                   <Text style={[styles.planHint, { color: colors.text2 }]}>{trialHint(plan)}</Text>
                 </View>
-                <Text style={[styles.price, { color: colors.text }]}>{displayPrice(plan.price)}</Text>
+                <View style={{ alignItems: 'flex-end' }}>
+                  <Text style={[styles.price, { color: colors.text }]}>{displayPrice(plan.price)}</Text>
+                  <Text style={[styles.period, { color: colors.text2 }]}>{pricePeriod(plan.kind)}</Text>
+                </View>
               </PressableScale>
             );
           })}
         </View>
         <Text style={[styles.legal, { color: colors.text3 }]}>
-          Prices come from the {STORE}. The amount shown before you confirm is what you pay. Subscriptions renew until you cancel. Lifetime is paid once. Any free trial shown applies only if the App Store says you are eligible. Scanning and reviewing stay free, and nothing is deleted until you confirm.
+          Prices come from the {STORE_NAME}. The amount shown before you confirm is what you pay, charged to your {STORE_ACCOUNT}. Subscriptions renew automatically at the same price unless you cancel at least 24 hours before the period ends, in your {STORE_ACCOUNT} subscription settings. Lifetime is paid once. Any free trial shown applies only if the {STORE_NAME} says you are eligible. Scanning and reviewing stay free, and nothing is deleted until you confirm.
         </Text>
       </ScrollView>
       <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 12), backgroundColor: isDark ? 'rgba(7,10,22,0.94)' : colors.bg, borderTopColor: colors.line }]}>
@@ -238,6 +240,7 @@ const styles = StyleSheet.create({
   planTitle: { fontFamily: fonts.bold, fontSize: 17 },
   planHint: { fontFamily: fonts.body, fontSize: 13, lineHeight: 18 },
   price: { fontFamily: fonts.bold, fontSize: 16, flexShrink: 1, textAlign: 'right', minWidth: 56, fontVariant: ['tabular-nums'] },
+  period: { fontFamily: fonts.medium, fontSize: 12 },
   legal: { fontFamily: fonts.body, fontSize: 12, lineHeight: 17, textAlign: 'center', marginTop: 14 },
   footer: { paddingHorizontal: 20, paddingTop: 8, gap: 8, borderTopWidth: StyleSheet.hairlineWidth },
   restore: { alignItems: 'center', justifyContent: 'center', minHeight: MIN_TARGET },
