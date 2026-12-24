@@ -27,10 +27,12 @@ import { track } from '../lib/analytics';
 import { formatBytes, formatGB } from '../lib/format';
 import { smartCleanGate } from '../lib/paywallTrigger';
 import { adsSuppressed, hasProFeatures } from '../lib/platformAccess';
-import { aiSubtitle, contactSubtitle, DockId, homeCounts, homeDashboard, liveCountLabel, photoSubtitle, videoSubtitle } from '../lib/home-dashboard';
+import { aiSubtitle, contactSubtitle, DockId, homeCounts, homeDashboard, liveCountLabel, photoSubtitle, sizeLabel, videoSubtitle } from '../lib/home-dashboard';
 import { KINDS, kindTone } from '../lib/kinds';
-import { reclaimableBytes } from '../lib/reclaim';
-import { dupExtraCount, dupExtras, sum } from '../lib/scanner';
+import { sumFull } from '../lib/itemBytes';
+import { cloudOnlyBytes, reclaimableBytes } from '../lib/reclaim';
+import { dupExtraCount, dupExtras } from '../lib/scanner';
+import { clutterKind } from '../lib/streak';
 import { useStore } from '../lib/store';
 import { usedRatio } from '../lib/storage';
 import { fonts, MAX_FONT_SCALE, MIN_TARGET, radius, useElevation, useReduceMotion, useTheme } from '../theme';
@@ -75,7 +77,12 @@ export default function Home() {
   const liveStats = scanning && progress ? progress.live : null;
   const pct = progress ? progress.overallPct : 0;
   const phase = progress?.phase === 'comparing' ? 'Verifying duplicates' : progress?.phase === 'measuring' ? 'Measuring file sizes' : progress?.phase === 'grouping' ? 'Analyzing categories' : 'Reading your library';
-  const videoBytes = result ? sum(result.largeVideos) : (cachedSummary?.largeVideoBytes ?? 0);
+  // Until a scan has finished, sizes come from the last one, like the counts above.
+  const finished = result && !result.partial ? result : null;
+  const dupBytes = finished ? sumFull(finished.duplicates.flatMap(dupExtras)) : (cachedSummary?.duplicateBytes ?? 0);
+  const shotBytes = finished ? sumFull(finished.screenshots) : (cachedSummary?.screenshotBytes ?? 0);
+  const videoBytes = finished ? sumFull(finished.largeVideos) : (cachedSummary?.largeVideoBytes ?? 0);
+  const cloudBytes = finished ? cloudOnlyBytes(finished) : (cachedSummary?.cloudBytes ?? 0);
   // At large Dynamic Type sizes the ring and rows no longer fit side by side, so they stack.
   const isStacked = fontScale > 1.3 || width < 340;
   const ringSize = isStacked ? Math.min(200, width - 120) : layout.isWide ? 200 : Math.min(156, (width - 36) * 0.44);
@@ -115,7 +122,8 @@ export default function Home() {
       router.push({ pathname: '/paywall', params: { placement: gate.placement } });
       return;
     }
-    Alert.alert('Clean these items?', 'Your phone will ask you to confirm before any photo or video is deleted.', [
+    const planBytes = sumFull(plan.flatMap((p) => p.items)) + (plan.some((p) => p.kind === 'temp') ? tempSize : 0);
+    Alert.alert('Clean these items?', `${[counts.duplicatePhotos ? `${counts.duplicatePhotos.toLocaleString('en-US')} duplicate photos` : '', tempSize > 0 ? 'temporary files' : ''].filter(Boolean).join(' and ')}, ${formatBytes(planBytes)}. Your phone will ask you to confirm before any photo or video is deleted.`, [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Continue', onPress: () => startClean(plan) },
     ]);
@@ -146,6 +154,18 @@ export default function Home() {
       return;
     }
     router.push({ pathname: '/review/[kind]', params: { kind } });
+  };
+
+  /** The Photo card counts duplicates and screenshots together, so let the person pick which list to open. */
+  const openPhotoCleanup = () => {
+    if (scanning || !finished || !counts.screenshots) return openReview('duplicates');
+    if (!counts.duplicatePhotos) return openReview('screenshots');
+    const line = (n: number, label: string, bytes: number) => `${label}: ${n.toLocaleString('en-US')}${bytes > 0 ? ` · ${formatBytes(bytes)}` : ''}`;
+    Alert.alert('Photo Cleanup', 'What do you want to review?', [
+      { text: line(counts.duplicatePhotos, 'Duplicates', dupBytes), onPress: () => openReview('duplicates') },
+      { text: line(counts.screenshots, 'Screenshots', shotBytes), onPress: () => openReview('screenshots') },
+      { text: 'Cancel', style: 'cancel' },
+    ]);
   };
 
   const onDock = (id: DockId) => {
@@ -209,6 +229,11 @@ export default function Home() {
                   {counts.scanned ? `${formatGB(reclaim)} Reclaimable` : 'Scan to find space'}
                 </Text>
               </View>
+              {!scanning && cloudBytes > 0 && (
+                <Text style={[styles.cloud, { color: colors.text2 }]} maxFontSizeMultiplier={MAX_FONT_SCALE.chrome}>
+                  + {formatBytes(cloudBytes)} in iCloud
+                </Text>
+              )}
             </View>
 
             <View style={styles.right}>
@@ -220,6 +245,7 @@ export default function Home() {
                 soft={dup.soft}
                 label="Duplicate Photos"
                 count={liveCountLabel(liveStats ? liveStats.duplicates : counts.duplicatePhotos, liveStats?.duplicatesPct ?? 0, scanning, counts.scanned)}
+                size={sizeLabel(dupBytes, scanning)}
                 spoken={scanning && liveStats ? `${liveStats.duplicates} found, ${liveStats.duplicatesPct} percent` : counts.scanned ? `${counts.duplicatePhotos} items` : 'not scanned yet'}
                 onPress={() => openReview('duplicates')}
               />
@@ -231,6 +257,7 @@ export default function Home() {
                 soft={vid.soft}
                 label="Large Videos"
                 count={liveCountLabel(liveStats ? liveStats.largeVideos : counts.largeVideos, liveStats?.videosPct ?? 0, scanning, counts.scanned)}
+                size={sizeLabel(videoBytes, scanning)}
                 spoken={scanning && liveStats ? `${liveStats.largeVideos} found, ${liveStats.videosPct} percent` : counts.scanned ? `${counts.largeVideos} items` : 'not scanned yet'}
                 onPress={() => openReview('videos')}
               />
@@ -335,7 +362,7 @@ export default function Home() {
             </Notice>
           )}
 
-          <DailyModule streak={streak} clutter={newClutter} scanned={counts.scanned} onReview={() => openReview('screenshots')} />
+          <DailyModule streak={streak} clutter={newClutter} scanned={counts.scanned} onReview={() => openReview(clutterKind(newClutter))} />
 
           {/* ---------- 2x2 category cards (one row of four on wide windows) ---------- */}
           {chrome.showCategories && (
@@ -347,10 +374,11 @@ export default function Home() {
                   tone={dup.tone}
                   soft={dup.soft}
                   title="Photo Cleanup"
+                  size={sizeLabel(dupBytes + shotBytes, scanning)}
                   subtitle={photoSubtitle(counts, liveStats)}
                   badge={liveStats ? `${liveStats.photosPct}%` : undefined}
-                  hint="Review duplicate and similar photos"
-                  onPress={() => openReview('duplicates')}
+                  hint="Review duplicate photos and screenshots"
+                  onPress={openPhotoCleanup}
                 />
                 <CategoryCard
                   testID="card-videos"
@@ -358,7 +386,8 @@ export default function Home() {
                   tone={vid.tone}
                   soft={vid.soft}
                   title="Video Cleanup"
-                  subtitle={videoSubtitle(counts, videoBytes, liveStats)}
+                  size={sizeLabel(videoBytes, scanning)}
+                  subtitle={videoSubtitle(counts, liveStats)}
                   badge={liveStats ? `${liveStats.videosPct}%` : undefined}
                   hint="Review large videos, biggest first"
                   onPress={() => openReview('videos')}
@@ -382,10 +411,11 @@ export default function Home() {
                   tone={colors.violet}
                   soft={colors.violetSoft}
                   title="AI Cleanup"
+                  size={sizeLabel(shotBytes, scanning)}
                   subtitle={aiSubtitle(counts, liveStats)}
                   badge={liveStats ? `${liveStats.screenshotsPct}%` : '+ AI'}
-                  hint="Runs Smart Cleaning on this device"
-                  onPress={smartClean}
+                  hint={counts.screenshots > 0 ? 'Review screenshots' : 'Runs Smart Cleaning on this device'}
+                  onPress={() => (counts.screenshots > 0 ? openReview('screenshots') : smartClean())}
                 />
               </Animated.View>
             </View>
@@ -394,9 +424,9 @@ export default function Home() {
           {result && !scanning && (
             <Animated.View entering={enter(200)} testID="scan-results" style={{ gap: 10 }}>
               <Text accessibilityRole="header" style={[styles.section, { color: colors.text }]}>More to clean</Text>
-              <MoreRow kind="screenshots" count={result.screenshots.length} bytes={sum(result.screenshots)} />
+              <MoreRow kind="screenshots" count={result.screenshots.length} bytes={shotBytes} />
               <ToolsNativeAd isSubscriber={adsSuppressed(isPro, Platform.OS)} />
-              {Platform.OS === 'ios' && <MoreRow kind="live" count={result.livePhotos.length} bytes={sum(result.livePhotos)} />}
+              {Platform.OS === 'ios' && <MoreRow kind="live" count={result.livePhotos.length} bytes={sumFull(result.livePhotos)} />}
               <MoreRow
                 kind="temp"
                 count={tempSize > 0 ? 1 : 0}
@@ -410,7 +440,7 @@ export default function Home() {
                 }
               />
               <Text style={[styles.foot, { color: colors.text3 }]}>
-                Scanned {result.photoCount.toLocaleString()} photos and {result.videoCount.toLocaleString()} videos. Photos stored only in iCloud are not measured.
+                Scanned {result.photoCount.toLocaleString()} photos and {result.videoCount.toLocaleString()} videos. {cloudBytes > 0 ? `Sizes include ${formatBytes(cloudBytes)} stored only in iCloud. Deleting those frees iCloud space, not space on this phone.` : ''}
               </Text>
             </Animated.View>
           )}
@@ -488,6 +518,7 @@ const styles = StyleSheet.create({
   pct: { fontFamily: fonts.bold, letterSpacing: -1, fontVariant: ['tabular-nums'] },
   ofGb: { fontFamily: fonts.medium, fontSize: 12 },
   used: { fontFamily: fonts.bold, fontSize: 14, marginTop: 8, fontVariant: ['tabular-nums'] },
+  cloud: { fontFamily: fonts.medium, fontSize: 11.5, fontVariant: ['tabular-nums'] },
   reclaimRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   reclaim: { fontFamily: fonts.semi, fontSize: 12.5, fontVariant: ['tabular-nums'] },
   pillSlot: { marginTop: -27, alignItems: 'center', zIndex: 3 },

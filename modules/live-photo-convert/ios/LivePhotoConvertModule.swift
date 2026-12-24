@@ -24,6 +24,25 @@ public class LivePhotoConvertModule: Module {
       return rows
     }
 
+    // Full size of each item (photo, paired video, edits) from Photos' own records. Nothing is downloaded,
+    // so originals that live only in iCloud are measured too.
+    AsyncFunction("assetSizes") { (ids: [String]) -> [[String: Any]] in
+      var rows: [[String: Any]] = []
+      let assets = PHAsset.fetchAssets(withLocalIdentifiers: ids, options: nil)
+      assets.enumerateObjects { asset, _, _ in
+        autoreleasepool {
+          var bytes: Int64 = 0
+          for resource in PHAssetResource.assetResources(for: asset) {
+            if let n = resource.value(forKey: "fileSize") as? NSNumber {
+              bytes += n.int64Value
+            }
+          }
+          rows.append(["id": asset.localIdentifier, "bytes": NSNumber(value: bytes)])
+        }
+      }
+      return rows
+    }
+
     AsyncFunction("convertToStills") { (ids: [String]) -> [String: Any] in
       try await convertAll(ids: ids)
     }

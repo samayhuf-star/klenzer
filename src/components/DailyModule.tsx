@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { StyleSheet, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { formatBytes } from '../lib/format';
-import type { NewClutter } from '../lib/streak';
+import { clutterBreakdown, type NewClutter } from '../lib/streak';
 import { fonts, MAX_FONT_SCALE, radius, useElevation, useReduceMotion, useTheme } from '../theme';
 import { Text } from './AppText';
 import { PressableScale } from './PressableScale';
@@ -25,7 +25,7 @@ export function DailyModule({ streak, clutter, scanned, onReview }: Props) {
     ? 'Scan to see what piled up today'
     : clutter.total === 0
       ? 'Nothing new today. Nice and tidy.'
-      : `${clutter.screenshots} screenshots · ${clutter.duplicates} duplicates · ${clutter.videos} videos`;
+      : clutterBreakdown(clutter);
   return (
     <Animated.View
       entering={reduce ? undefined : FadeInDown.delay(40).springify().damping(16)}
@@ -59,7 +59,10 @@ export function DailyModule({ streak, clutter, scanned, onReview }: Props) {
         </View>
         <View style={{ flex: 1 }}>
           <Text style={[styles.title, { color: colors.text }]} maxFontSizeMultiplier={MAX_FONT_SCALE.chrome}>Today’s New Clutter</Text>
-          <Text style={[styles.sub, { color: colors.text2 }]} maxFontSizeMultiplier={MAX_FONT_SCALE.chrome} numberOfLines={2}>{clutterLine}</Text>
+          {clutter.bytes > 0 && (
+            <Text style={[styles.size, { color: colors.accent }]} maxFontSizeMultiplier={MAX_FONT_SCALE.chrome} numberOfLines={1}>{formatBytes(clutter.bytes)}</Text>
+          )}
+          <Text style={[styles.sub, { color: colors.text2 }]} maxFontSizeMultiplier={MAX_FONT_SCALE.chrome} numberOfLines={3}>{clutterLine}</Text>
         </View>
       </PressableScale>
     </Animated.View>
@@ -74,5 +77,6 @@ const styles = StyleSheet.create({
   big: { fontFamily: fonts.bold, fontSize: 26, fontVariant: ['tabular-nums'] },
   unit: { fontFamily: fonts.semi, fontSize: 14 },
   title: { fontFamily: fonts.bold, fontSize: 15 },
+  size: { fontFamily: fonts.bold, fontSize: 15, fontVariant: ['tabular-nums'] },
   sub: { fontFamily: fonts.medium, fontSize: 12.5, lineHeight: 17 },
 });

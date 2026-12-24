@@ -12,7 +12,8 @@ type Props = { size: number; stroke: number; progress: number; children?: React.
 export function Ring({ size, stroke, progress, children }: Props) {
   const { colors, isDark } = useTheme();
   const reduce = useReduceMotion();
-  const halo = stroke * 2.2;
+  // Room for the outermost hairline (r + stroke * 1.35), so the canvas never slices it flat at the edges.
+  const halo = stroke * 2.7 + 2;
   const r = (size - halo) / 2;
   const c = 2 * Math.PI * r;
   const p = useSharedValue(0);

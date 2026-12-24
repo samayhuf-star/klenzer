@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { localDayKey } from './gating';
+import { sumFull } from './itemBytes';
 import type { ScanResult } from './scanner';
 
 /** Daily Cleanup Streak. Pure functions + a thin AsyncStorage layer. */
@@ -71,5 +72,18 @@ export function todaysNewClutter(result: ScanResult | null, now: Date): NewClutt
   const vids = result.largeVideos.filter((i) => isToday(i.creationTime));
   const dupExtras = result.duplicates.flatMap((g) => g.items.slice(1)).filter((i) => isToday(i.creationTime));
   const all = [...shots, ...vids, ...dupExtras];
-  return { screenshots: shots.length, duplicates: dupExtras.length, videos: vids.length, total: all.length, bytes: all.reduce((n, i) => n + i.size, 0) };
+  return { screenshots: shots.length, duplicates: dupExtras.length, videos: vids.length, total: all.length, bytes: sumFull(all) };
+}
+
+const some = (n: number, one: string) => (n > 0 ? [`${n.toLocaleString('en-US')} ${one}${n === 1 ? '' : 's'}`] : []);
+
+/** "23 screenshots · 2 videos": only the kinds that have something new. */
+export function clutterBreakdown(c: NewClutter): string {
+  return [...some(c.screenshots, 'screenshot'), ...some(c.duplicates, 'duplicate'), ...some(c.videos, 'video')].join(' · ');
+}
+
+/** The review list that holds most of today's clutter. */
+export function clutterKind(c: NewClutter): 'screenshots' | 'duplicates' | 'videos' {
+  if (c.screenshots >= c.duplicates && c.screenshots >= c.videos) return 'screenshots';
+  return c.duplicates >= c.videos ? 'duplicates' : 'videos';
 }

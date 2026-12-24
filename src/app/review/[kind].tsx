@@ -12,6 +12,7 @@ import { safeHaptic } from '../../lib/feedback';
 import { Screen } from '../../components/Screen';
 import { ScreenHeader } from '../../components/ScreenHeader';
 import { formatBytes, formatDate, formatDuration } from '../../lib/format';
+import { fullBytes, sumFull } from '../../lib/itemBytes';
 import { dupExtras, Item } from '../../lib/scanner';
 import { showRewardedForConvert } from '../../lib/ads';
 import { hasProFeatures } from '../../lib/platformAccess';
@@ -22,7 +23,7 @@ import type { ThemePalette } from '../../theme';
 const COPY = {
   duplicates: { title: 'Duplicates and near-identical', help: 'Photos taken at the same moment with the same dimensions. The largest file in each set stays selected to keep. Tap any photo to change it. Nothing is deleted until you confirm.' },
   screenshots: { title: 'Screenshots', help: 'Nothing is selected by default. Tap the ones you want to clear. Your phone asks before anything is deleted.' },
-  videos: { title: 'Large videos', help: 'Videos over 100 MB, biggest first. Nothing is selected by default.' },
+  videos: { title: 'Large videos', help: 'Videos over 25 MB, biggest first. Nothing is selected by default.' },
   live: { title: 'Live Photos', help: 'Convert to still keeps the photo and removes the motion clip, after you confirm. Delete removes the Live Photo. Nothing is selected by default.' },
 } as const;
 type Kind = keyof typeof COPY;
@@ -63,7 +64,7 @@ export default function Review() {
 
   const [sel, setSel] = useState<Set<string>>(() => new Set(kind === 'duplicates' ? groups.flatMap((g) => dupExtras(g).map((i) => i.id)) : []));
   const chosen = useMemo(() => flat.filter((i) => sel.has(i.id)), [flat, sel]);
-  const bytes = chosen.reduce((n, i) => n + i.size, 0);
+  const bytes = sumFull(chosen);
   const chosenVideoBytes = chosen.reduce((n, i) => n + (videoBytes.get(i.id) ?? 0), 0);
 
   const toggle = useCallback((id: string) => {
@@ -106,8 +107,14 @@ export default function Review() {
   const cell = (width - 40 - gap * (cols - 1)) / cols;
   const limitLabel = !hasProFeatures(isPro, Platform.OS) && freeLeft <= 0 && chosen.length > 0;
 
+  const removable = kind === 'duplicates' ? groups.flatMap(dupExtras) : flat;
   const header = (
     <View style={{ gap: 12, paddingBottom: 14 }}>
+      {flat.length > 0 && (
+        <Text style={styles.total}>
+          {removable.length.toLocaleString()} {removable.length === 1 ? 'item' : 'items'}{sumFull(removable) > 0 ? ` · ${formatBytes(sumFull(removable))}` : ''}
+        </Text>
+      )}
       <Text style={styles.help}>{COPY[kind].help}</Text>
       {kind !== 'duplicates' && (
         <Pressable onPress={selectAll} accessibilityRole="button" accessibilityLabel={allSelected ? 'Deselect all' : `Select all ${flat.length}`} style={styles.selAll}>
@@ -210,7 +217,7 @@ function Thumb({ item, size, selected, onPress, badge, showVideo }: { item: Item
       onPress={onPress}
       accessibilityRole="checkbox"
       accessibilityState={{ checked: selected }}
-      accessibilityLabel={`${badge === 'Best' ? 'Best copy, ' : ''}${item.filename}${showVideo ? `, ${formatDuration(item.duration)}` : ''}${item.size ? `, ${formatBytes(item.size)}` : ''}`}
+      accessibilityLabel={`${badge === 'Best' ? 'Best copy, ' : ''}${item.filename}${showVideo ? `, ${formatDuration(item.duration)}` : ''}${fullBytes(item) ? `, ${formatBytes(fullBytes(item))}` : ''}`}
       accessibilityHint="Double tap to select or deselect"
       style={{ width: size, height: size, borderRadius: 16, overflow: 'hidden', backgroundColor: colors.track }}>
       <Image source={{ uri: item.uri }} recyclingKey={item.id} style={StyleSheet.absoluteFill} contentFit="cover" transition={120} />
@@ -223,11 +230,11 @@ function Thumb({ item, size, selected, onPress, badge, showVideo }: { item: Item
           <Text style={styles.badgeText}>{badge}</Text>
         </View>
       )}
-      {(showVideo || item.size > 0) && (
+      {(showVideo || fullBytes(item) > 0) && (
         <View style={styles.meta}>
           <Text style={styles.metaText}>
             {showVideo ? `${formatDuration(item.duration)} · ` : ''}
-            {item.size ? formatBytes(item.size) : ''}
+            {fullBytes(item) ? formatBytes(fullBytes(item)) : ''}
           </Text>
         </View>
       )}
@@ -237,6 +244,7 @@ function Thumb({ item, size, selected, onPress, badge, showVideo }: { item: Item
 
 const makeStyles = (colors: ThemePalette, isDark: boolean) =>
   StyleSheet.create({
+    total: { fontFamily: fonts.bold, fontSize: 20, color: colors.text, fontVariant: ['tabular-nums'] },
     help: { fontFamily: fonts.body, fontSize: 14, lineHeight: 20, color: colors.text2 },
     selAll: { alignSelf: 'flex-start', minHeight: MIN_TARGET, justifyContent: 'center', paddingHorizontal: 16, borderRadius: radius.pill, backgroundColor: colors.accentSoft },
     selAllText: { fontFamily: fonts.semi, fontSize: 14, color: colors.accent },

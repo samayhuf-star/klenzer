@@ -1,7 +1,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { reclaimableBytes } from './reclaim';
+import { sumFull } from './itemBytes';
+import { cloudOnlyBytes, reclaimableBytes } from './reclaim';
 import { parseSummary, SCAN_SUMMARY_KEY, ScanSummary } from './scanCacheCore';
-import { dupExtraCount, ScanResult, sum } from './scanner';
+import { dupExtraCount, dupExtras, ScanResult } from './scanner';
 
 export { parseSummary, SCAN_SUMMARY_KEY };
 export type { ScanSummary };
@@ -15,7 +16,10 @@ export function summarize(r: ScanResult, duplicateContacts?: number | null): Sca
     largeVideos: r.largeVideos.length,
     screenshots: r.screenshots.length,
     reclaimBytes: reclaimableBytes(r),
-    largeVideoBytes: sum(r.largeVideos),
+    largeVideoBytes: sumFull(r.largeVideos),
+    duplicateBytes: sumFull(r.duplicates.flatMap(dupExtras)),
+    screenshotBytes: sumFull(r.screenshots),
+    cloudBytes: cloudOnlyBytes(r),
     ...(duplicateContacts !== undefined ? { duplicateContacts } : {}),
   };
 }

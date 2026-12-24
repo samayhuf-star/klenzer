@@ -60,14 +60,19 @@ export function photoSubtitle(c: HomeCounts, live?: CategoryLiveStats | null): s
   return total ? `${n(total)} to review` : 'All clear';
 }
 
-export function videoSubtitle(c: HomeCounts, videoBytes: number, live?: CategoryLiveStats | null): string {
+/** Size line for a card or row. Empty while scanning (sizes are still being read) and when nothing was measured. */
+export function sizeLabel(bytes: number, scanning: boolean): string | undefined {
+  return !scanning && bytes > 0 ? formatBytes(bytes) : undefined;
+}
+
+export function videoSubtitle(c: HomeCounts, live?: CategoryLiveStats | null): string {
   if (live) {
     return live.largeVideos > 0
       ? `${n(live.largeVideos)} large · ${live.videosPct}%`
       : `${n(live.videos)} videos · ${live.videosPct}%`;
   }
   if (!c.scanned) return 'Tap to scan';
-  return c.largeVideos ? `${n(c.largeVideos)} · ${formatBytes(videoBytes)}` : 'All clear';
+  return c.largeVideos ? `${n(c.largeVideos)} to review` : 'All clear';
 }
 
 export function contactSubtitle(duplicateContacts: number | null, live?: CategoryLiveStats | null): string {

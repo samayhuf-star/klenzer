@@ -12,6 +12,7 @@ export type ConvertResult = {
 
 type NativeAPI = {
   pairedVideoSizes: (ids: string[]) => Promise<PairedVideoSize[]>;
+  assetSizes?: (ids: string[]) => Promise<{ id: string; bytes: number }[]>;
   convertToStills: (ids: string[]) => Promise<ConvertResult>;
   scanThumb?: (id: string, targetPx: number, timeoutMs: number) => Promise<string | null>;
   scanAnalyze?: (id: string, targetPx: number, timeoutMs: number) => Promise<{ ok: boolean; dhash?: string; blur?: number; chash?: string } | null>;
@@ -47,6 +48,16 @@ export async function pairedVideoSizes(ids: string[]): Promise<PairedVideoSize[]
   if (!ids.length) return [];
   if (!Native) return ids.map((id) => ({ id, videoBytes: 0 }));
   return Native.pairedVideoSizes(ids);
+}
+
+/** Full size of each item from Photos' records, iCloud originals included. Never downloads. Empty if unavailable. */
+export async function assetSizes(ids: string[]): Promise<{ id: string; bytes: number }[]> {
+  if (!ids.length || !Native?.assetSizes) return [];
+  try {
+    return await Native.assetSizes(ids);
+  } catch {
+    return [];
+  }
 }
 
 export async function convertToStills(ids: string[]): Promise<ConvertResult> {

@@ -1,6 +1,7 @@
 import * as FileSystem from 'expo-file-system/legacy';
 import { File } from 'expo-file-system';
 import * as MediaLibrary from 'expo-media-library/legacy';
+import { Platform } from 'react-native';
 import { findDuplicates, timeClusters } from './dupPipeline';
 import { HashCache } from './hashCache';
 import {
@@ -12,6 +13,7 @@ import {
 } from './scan-session';
 import { isScreenshotDemo, screenshotDemoScanResult } from './screenshot-demo';
 import { makeThumbnailHasher } from './thumbnailHasher';
+import { fullBytes } from './itemBytes';
 import { estimateVideoBytes, LARGE_VIDEO_BYTES } from './videoMetrics';
 export { estimateVideoBytes, LARGE_VIDEO_BYTES };
 
@@ -23,7 +25,9 @@ export type Item = {
   height: number;
   creationTime: number;
   duration: number;
-  size: number; // bytes (local file size, or conservative bitrate estimate for iCloud-only videos)
+  size: number; // bytes stored on this device
+  /** Bytes of an original that is only in iCloud. Deleting it frees iCloud space, not space on this device. */
+  cloudBytes?: number;
   /** On-device file path when the original is local (never downloaded from iCloud). Used for thumbnail hashing. */
   localUri?: string;
   isVideo: boolean;
@@ -52,9 +56,10 @@ export type Progress = ScanProgress;
 const PAGE = 400;
 const MAX_ASSETS = 60000;
 const MAX_MEASURE_DUPS = 2500;
-const MAX_MEASURE_SHOTS = 1500;
+const MAX_MEASURE_SHOTS = 10000;
 const MAX_MEASURE_VIDEOS = 1000;
-const MAX_MEASURE_LIVE = 1000;
+const MAX_MEASURE_LIVE = 4000;
+const SIZE_CHUNK = 400;
 const MEASURE_CONCURRENCY = 4;
 const PROGRESS_THROTTLE_MS = 300;
 const DUP_SCAN_GAP_MS = 2000;
@@ -95,8 +100,23 @@ async function readLocalSize(localUri: string): Promise<number> {
   return 0;
 }
 
+/** Full sizes from Photos' own records (iOS), iCloud originals included. Empty where unsupported. */
+async function readFullSizes(items: Item[], signal: { cancelled: boolean }): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  if (Platform.OS !== 'ios') return out;
+  try {
+    const { assetSizes } = await import('live-photo-convert');
+    const ids = [...new Set(items.map((i) => i.id))];
+    for (let i = 0; i < ids.length && !signal.cancelled; i += SIZE_CHUNK) {
+      for (const r of await assetSizes(ids.slice(i, i + SIZE_CHUNK))) if (r.bytes > 0) out.set(r.id, r.bytes);
+      await yieldFrame();
+    }
+  } catch {}
+  return out;
+}
+
 /** Resolve on-disk size and local path without ever downloading from iCloud. */
-async function measure(a: Item): Promise<void> {
+async function measure(a: Item, fullSizes: Map<string, number>): Promise<void> {
   try {
     const info = await MediaLibrary.getAssetInfoAsync(a.id, { shouldDownloadFromNetwork: false });
     if (info.localUri) {
@@ -106,22 +126,24 @@ async function measure(a: Item): Promise<void> {
   } catch {
     a.size = 0;
   }
-  if (a.isVideo && a.size <= 0 && a.duration >= 3) {
-    a.size = estimateVideoBytes(a.width, a.height, a.duration);
-  }
+  if (a.size > 0) return;
+  const full = fullSizes.get(a.id) ?? (a.isVideo && a.duration >= 3 ? estimateVideoBytes(a.width, a.height, a.duration) : 0);
+  // The file is here but unreadable, or (Android) there is no iCloud: it counts as on-device.
+  if (a.localUri || Platform.OS !== 'ios') a.size = full;
+  else if (full > 0) a.cloudBytes = full;
 }
 
 /** Yield a full UI frame so taps and navigation stay instant (<100ms) even on 30k+ libraries. */
 const yieldFrame = () => new Promise<void>((r) => setTimeout(r, 16));
 
 /** Bounded concurrency (4 in flight), yielding a full frame every 8 items so UI stays responsive. */
-async function measureAll(items: Item[], onTick: (item: Item) => void, signal: { cancelled: boolean }) {
+async function measureAll(items: Item[], fullSizes: Map<string, number>, onTick: (item: Item) => void, signal: { cancelled: boolean }) {
   let i = 0;
   let sinceYield = 0;
   const worker = async () => {
     while (i < items.length && !signal.cancelled) {
       const item = items[i++];
-      await measure(item);
+      await measure(item, fullSizes);
       if (signal.cancelled) return;
       onTick(item);
       if (++sinceYield >= 8) {
@@ -316,11 +338,13 @@ export async function scanLibrary(
   let reclaimSoFar = 0;
 
   emit('measuring', 0, toMeasure.length, true);
+  const fullSizes = await readFullSizes(toMeasure, signal);
   await measureAll(
     toMeasure,
+    fullSizes,
     (item) => {
       measured++;
-      if (item.isVideo && item.size >= LARGE_VIDEO_BYTES) {
+      if (item.isVideo && fullBytes(item) >= LARGE_VIDEO_BYTES) {
         largeVideosFound++;
         reclaimSoFar += item.size;
       } else if (shotIds.has(item.id) && item.size > 0) {
@@ -350,7 +374,7 @@ export async function scanLibrary(
     };
   }
 
-  const largeVideos = () => videoItems.filter((v) => v.size >= LARGE_VIDEO_BYTES).sort((a, b) => b.size - a.size);
+  const largeVideos = () => videoItems.filter((v) => fullBytes(v) >= LARGE_VIDEO_BYTES).sort((a, b) => fullBytes(b) - fullBytes(a));
   const lv = largeVideos();
   live.largeVideos = lv.length;
   live.videosPct = 100;
@@ -360,7 +384,7 @@ export async function scanLibrary(
   emit('measuring', toMeasure.length, toMeasure.length, true);
 
   // Stage 2: sizes known, so large videos and reclaimable bytes are real.
-  stream({ largeVideos: lv, screenshots: [...screenshots].sort((a, b) => b.size - a.size) });
+  stream({ largeVideos: lv, screenshots: [...screenshots].sort((a, b) => fullBytes(b) - fullBytes(a)) });
 
   // Phase 4: Pass 1b (size band + iCloud burst fallback) + Pass 2 (perceptual hash of downscaled thumbnails).
   const cache = new HashCache();
@@ -383,6 +407,9 @@ export async function scanLibrary(
   });
   await cache.flush();
 
+  // A Live Photo's clip and any edits also take space. Added only now: the duplicate pass compares the bare photo files.
+  for (const it of toMeasure) if (it.size > 0) it.size = Math.max(it.size, fullSizes.get(it.id) ?? 0);
+
   const duplicates: DuplicateGroup[] = groups.map((g, n) => ({
     key: `${g[0].width}x${g[0].height}|${g[0].creationTime}#${n}`,
     items: g.map((c) => dupItems.get(c.id)!),
@@ -402,13 +429,14 @@ export async function scanLibrary(
     photoCount: photos.length,
     videoCount: videos.length,
     duplicates,
-    screenshots: screenshots.sort((a, b) => b.size - a.size),
+    screenshots: screenshots.sort((a, b) => fullBytes(b) - fullBytes(a)),
     largeVideos: lv,
-    livePhotos: liveItems.sort((a, b) => b.size - a.size),
+    livePhotos: liveItems.sort((a, b) => fullBytes(b) - fullBytes(a)),
     stats: { candidates: stats.candidates, hashed: stats.hashed, cacheHits: stats.cacheHits },
   };
 }
 
+/** Bytes on this device. For the size shown next to a category, use sumFull. */
 export const sum = (items: Item[]) => items.reduce((n, i) => n + i.size, 0);
 
 /** Items safe to pre-select in a duplicate group: everything except the one we keep. */

@@ -9,6 +9,9 @@ export type ScanSummary = {
   screenshots: number;
   reclaimBytes: number;
   largeVideoBytes?: number;
+  duplicateBytes?: number;
+  screenshotBytes?: number;
+  cloudBytes?: number;
   duplicateContacts?: number | null;
 };
 

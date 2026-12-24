@@ -148,7 +148,7 @@ describe('scan state machine & live home dashboard', () => {
       duplicateContacts: 4,
     };
     expect(photoSubtitle(c, live)).toBe('60 found · 62%');
-    expect(videoSubtitle(c, 0, live)).toBe('5 large · 74%');
+    expect(videoSubtitle(c, live)).toBe('5 large · 74%');
     expect(contactSubtitle(null, live)).toBe('4 found · 50%');
     expect(aiSubtitle(c, live)).toBe('18 screenshots · 80%');
     expect(liveCountLabel(42, 50, true, false)).toBe('42 · 50%');
