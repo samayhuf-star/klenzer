@@ -18,7 +18,7 @@ export const SWIPE_EMPTY = {
 export const SWIPE_CUES = [
   { id: 'left', label: 'Swipe left to review' },
   { id: 'right', label: 'Swipe right to keep' },
-  { id: 'device', label: '100% on-device' },
+  { id: 'device', label: 'Scanned on your phone' },
 ] as const;
 
 type DeckInput = {

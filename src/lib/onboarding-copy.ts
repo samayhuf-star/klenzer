@@ -20,7 +20,7 @@ export const ONBOARDING_SLIDES: OnboardingSlide[] = [
   },
   {
     icon: 'shield-checkmark',
-    title: '100% On-Device. Private.',
+    title: 'Your Photos Stay on Your Phone.',
     body: 'No account and no uploads. Your library is analysed on this phone, and every delete goes through Apple’s confirmation.',
     cta: 'Continue',
     action: 'none',

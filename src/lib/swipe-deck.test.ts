@@ -9,7 +9,7 @@ describe('swipe empty state', () => {
     expect(swipeEmptyState(true, 0, false)).toBe('empty');
     expect(swipeEmptyState(false, 0, true)).toBe('scanning');
     expect(SWIPE_EMPTY.cta).toBe('Scan Photos to Start');
-    expect(SWIPE_CUES.map((cue) => cue.label)).toEqual(['Swipe left to review', 'Swipe right to keep', '100% on-device']);
+    expect(SWIPE_CUES.map((cue) => cue.label)).toEqual(['Swipe left to review', 'Swipe right to keep', 'Scanned on your phone']);
     expect(`${SWIPE_EMPTY.title} ${SWIPE_EMPTY.body}`).not.toMatch(/\b(diagnos|medical|therapy|treatment|doctor|\bAI\b)\b/i);
   });
 
