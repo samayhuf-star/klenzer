@@ -3,7 +3,7 @@
     "name": "Ai Klenzer",
     "slug": "klenzer",
     "scheme": "klenzer",
-    "version": "2.0.0",
+    "version": "2.0.1",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -98,7 +98,8 @@
         "android.permission.FOREGROUND_SERVICE",
         "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"
       ],
-      "googleServicesFile": "./config/firebase/google-services.json"
+      "googleServicesFile": "./config/firebase/google-services.json",
+      "versionCode": 16
     },
     "web": {
       "favicon": "./assets/favicon.png"

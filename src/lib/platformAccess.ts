@@ -2,9 +2,8 @@
  * Platform access model.
  *
  * iOS: unchanged. Pro features follow the store entitlement (`isPro`), and ads are hidden for Pro.
- * Android: free with ads, with an optional Pro upgrade. Every feature is unlocked for everyone, so
- * nothing is blocked by a paywall. Ads show for free users; buying Pro (any plan) stops all ads.
- * The optional paywall after onboarding, the Settings upgrade card and Restore Purchases stay.
+ * Android: 100% free with ads. Every feature is unlocked for everyone, ads always show, and there is
+ * no paywall, upgrade card, "Go Pro" prompt or Restore Purchases anywhere (no purchase UI at all).
  *
  * `hasProFeatures` drives feature gates and free-limit UI.
  * `adsSuppressed` is what the ad components receive as their "subscriber" flag.
@@ -27,7 +26,7 @@ export function adsSuppressed(isPro: boolean, os: OS): boolean {
   return isPro;
 }
 
-/** Whether purchase UI (optional paywall, upgrade card, restore purchases) may be shown. */
-export function purchaseUiEnabled(_os: OS): boolean {
-  return true;
+/** Whether purchase UI (paywall, upgrade card, restore purchases) may be shown. Never on Android. */
+export function purchaseUiEnabled(os: OS): boolean {
+  return os !== 'android';
 }

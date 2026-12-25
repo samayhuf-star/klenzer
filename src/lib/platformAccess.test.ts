@@ -7,16 +7,16 @@ import { PRODUCT_CATALOG } from './products';
 const known = new Set(PRODUCT_CATALOG.map((p) => p.id));
 const hasProFromProductIds = (ids: readonly string[]) => ids.some((id) => known.has(id.split(':')[0]));
 
-describe('Android: free with ads + optional Pro', () => {
-  it('isPro=false: all features unlocked, ads shown, purchase UI available', () => {
+describe('Android: 100% free with ads, no purchase UI', () => {
+  it('isPro=false: all features unlocked, ads shown, no purchase UI', () => {
     expect(hasProFeatures(false, 'android')).toBe(true);
     expect(adsSuppressed(false, 'android')).toBe(false);
-    expect(purchaseUiEnabled('android')).toBe(true);
+    expect(purchaseUiEnabled('android')).toBe(false);
   });
-  it('isPro=true: all features unlocked, ads stopped, purchase UI available', () => {
+  it('isPro=true: all features unlocked, ads stopped, no purchase UI', () => {
     expect(hasProFeatures(true, 'android')).toBe(true);
     expect(adsSuppressed(true, 'android')).toBe(true);
-    expect(purchaseUiEnabled('android')).toBe(true);
+    expect(purchaseUiEnabled('android')).toBe(false);
   });
   it('buying ANY of the 4 plans unlocks Pro (which stops ads on Android)', () => {
     expect(PRODUCT_CATALOG.map((p) => p.id).sort()).toEqual(
