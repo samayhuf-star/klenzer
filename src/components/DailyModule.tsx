@@ -40,7 +40,7 @@ export function DailyModule({ streak, clutter, scanned, onReview }: Props) {
         </View>
         <View style={{ flex: 1 }}>
           <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 4 }}>
-            <RollingNumber text={String(streak.current)} style={[styles.big, { color: colors.text }]} lineHeight={28} />
+            <RollingNumber text={String(streak.current)} style={[styles.big, { color: colors.text }]} lineHeight={28} maxFontSizeMultiplier={MAX_FONT_SCALE.chrome} />
             <Text style={[styles.unit, { color: colors.text2 }]} maxFontSizeMultiplier={MAX_FONT_SCALE.chrome}>{streak.current === 1 ? 'day' : 'days'}</Text>
           </View>
           <Text style={[styles.sub, { color: colors.text2 }]} maxFontSizeMultiplier={MAX_FONT_SCALE.chrome} numberOfLines={2}>

@@ -299,8 +299,8 @@ export default function Home() {
               <Card style={{ alignItems: 'center', gap: 8 }}>
                 <RadarSweep size={layout.isWide ? 168 : 138} progress={pct / 100}>
                   <View style={{ flexDirection: 'row', alignItems: 'baseline' }} accessibilityLiveRegion="polite">
-                    <RollingNumber text={String(pct)} style={[styles.scanPct, { color: colors.text }]} lineHeight={46} />
-                    <Text style={[styles.scanUnit, { color: colors.text2 }]}>%</Text>
+                    <RollingNumber text={String(pct)} style={[styles.scanPct, { color: colors.text }]} lineHeight={46} maxFontSizeMultiplier={MAX_FONT_SCALE.hero} />
+                    <Text style={[styles.scanUnit, { color: colors.text2 }]} maxFontSizeMultiplier={MAX_FONT_SCALE.hero}>%</Text>
                   </View>
                 </RadarSweep>
                 <Text style={[styles.cardTitle, { color: colors.text }]} accessibilityLiveRegion="polite" accessibilityLabel={`${phase}, ${pct} percent`}>
