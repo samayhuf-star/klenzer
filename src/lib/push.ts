@@ -7,8 +7,10 @@ import { resolveOneSignalAppId, startOneSignalSdk } from './oneSignalAppId';
 /**
  * Remote push through OneSignal.
  *
- * The SDK is initialized at startup with consent required, so it does not send
- * anything until the user turns notifications on in this version or later.
+ * iPhone: the SDK is initialized at startup with consent required.
+ * Android: the SDK is not initialized until the user has turned notifications on and the phone
+ * allows them. Consent alone is not enough there: without it the Android SDK still downloads its
+ * settings from OneSignal at every launch, with a random install ID.
  * People who only enabled local reminders in an older build are not enrolled
  * until they toggle notifications again.
  */
@@ -27,14 +29,20 @@ type OneSignalModule = typeof import('react-native-onesignal');
 let sdk: OneSignalModule['OneSignal'] | null = null;
 let started = false;
 let unavailable = false;
+/** Android: set by syncPush once notifications are on, allowed and consented to. */
+let mayStart = Platform.OS !== 'android';
+/** Android: work that arrives before the SDK starts. */
+let waitingTags: Record<string, string> | null = null;
+const waitingListeners = new Set<() => void>();
 
 /**
- * Initialize OneSignal once, during startup. Safe to call again.
+ * Initialize OneSignal once. Safe to call again. On Android this does nothing until notifications are on.
  * Missing native module (Expo Go, web) or a blank App ID leaves the app running.
  */
 export function initOneSignal(): boolean {
   if (!SUPPORTED || unavailable) return false;
   if (started) return true;
+  if (!mayStart) return false;
   try {
     const mod = require('react-native-onesignal') as OneSignalModule;
     if (!startOneSignalSdk(mod.OneSignal, ONESIGNAL_RESOLVED_APP_ID)) {
@@ -43,6 +51,8 @@ export function initOneSignal(): boolean {
     }
     sdk = mod.OneSignal;
     started = true;
+    waitingListeners.forEach((attach) => attach());
+    waitingListeners.clear();
     return true;
   } catch {
     unavailable = true;
@@ -82,12 +92,15 @@ export async function disablePush(): Promise<void> {
  */
 export async function syncPush(notificationsOn: boolean): Promise<void> {
   try {
-    if (!initOneSignal() || !sdk) return;
     const consented = notificationsOn && (await pushPref());
+    if (consented) mayStart = true;
+    if (!initOneSignal() || !sdk) return;
     if (consented) {
       sdk.setConsentGiven(true);
       sdk.User.pushSubscription.optIn();
       sdk.User.addTags({ klenzer_remote_daily_cap: '3', klenzer_remote_daily_min: '2' });
+      if (waitingTags) sdk.User.addTags(waitingTags);
+      waitingTags = null;
     } else {
       sdk.User.pushSubscription.optOut();
       sdk.setConsentGiven(false);
@@ -99,7 +112,10 @@ export async function syncPush(notificationsOn: boolean): Promise<void> {
 export async function setRetentionTags(tags: Record<string, string>): Promise<void> {
   try {
     if (!(await pushPref())) return;
-    if (!initOneSignal() || !sdk) return;
+    if (!initOneSignal() || !sdk) {
+      waitingTags = tags;
+      return;
+    }
     sdk.User.addTags(tags);
   } catch {}
 }
@@ -107,13 +123,15 @@ export async function setRetentionTags(tags: Record<string, string>): Promise<vo
 /** Logs `notification_opened` for OneSignal pushes. Safe no-op when the SDK is unavailable. */
 export function listenForPushOpens(onOpen: (kind: string) => void): () => void {
   try {
-    if (!initOneSignal() || !sdk) return () => {};
     const handler = (event: { notification?: { additionalData?: Record<string, unknown> } }) => {
       const kind = event?.notification?.additionalData?.kind;
       onOpen(typeof kind === 'string' ? kind : 'remote');
     };
-    sdk.Notifications.addEventListener('click', handler as never);
+    const attach = () => sdk?.Notifications.addEventListener('click', handler as never);
+    if (initOneSignal()) attach();
+    else waitingListeners.add(attach);
     return () => {
+      waitingListeners.delete(attach);
       try {
         sdk?.Notifications.removeEventListener('click', handler as never);
       } catch {}
